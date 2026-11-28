@@ -4,9 +4,10 @@
 
 #pragma once
 
-// UI and menu
+// UI and graphics
 #include "ui_layout.h"
 #include "menu_data.h"
+#include "graphics.h"
 
 // Game systems
 #include "game_library.h"
@@ -29,18 +30,23 @@
 // Navigation
 #include "navigation.h"
 
-// Launcher foundation functions
-void launcherInit();
-void launcherHome();
-
-// Initialize launcher modules
+// Initialize all launcher modules
 inline void retroBoxInit() {
+
     launcherInit();
+
     favoritesInit();
     saveManagerInit();
     audioInit();
     navigationInit();
+
+    // Initialize graphics
+    graphicsInit();
+
+    // Default theme
     themeSet(RB_THEME_NEON);
+
+    // Reset other systems
     searchClear();
     recentClear();
     controlsClear();
@@ -49,6 +55,9 @@ inline void retroBoxInit() {
 
 // Return to launcher home
 inline void retroBoxReturnHome() {
+
     launcherHome();
     navigationHome();
+
+    graphicsSetSelection(0);
 }
