@@ -2,8 +2,8 @@
 idf_component_register(
     SRCS
         "main.c"
-        "sd_manager.c"
         "dashboard.c"
+        "sd_manager.c"
     INCLUDE_DIRS "."
     REQUIRES
         esp_lcd
