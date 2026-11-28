@@ -7,6 +7,25 @@ on:
       - main
 
 jobs:
+
+  launcher-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout RetroBox repository
+        uses: actions/checkout@v4
+
+      - name: Compile launcher test
+        run: |
+          g++ -std=c++11 -Wall -Wextra \
+            -I RetroBox/Launcher \
+            RetroBox/Launcher/test_main.cpp \
+            RetroBox/Launcher/launcher.cpp \
+            -o retrobox_launcher_test
+
+      - name: Run launcher tests
+        run: ./retrobox_launcher_test
+
   build:
     runs-on: ubuntu-latest
 
