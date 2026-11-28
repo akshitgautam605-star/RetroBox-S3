@@ -1,6 +1,7 @@
 
 #include <stdio.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdlib.h>
 
 #include "freertos/FreeRTOS.h"
@@ -13,6 +14,8 @@
 #include "driver/spi_master.h"
 #include "driver/i2c_master.h"
 
+#include "esp_adc/adc_oneshot.h"
+
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_ili9488.h"
@@ -20,7 +23,7 @@
 #define TFT_WIDTH   480
 #define TFT_HEIGHT  320
 
-// Provisional display pins
+// Provisional TFT pins
 #define TFT_SCLK  12
 #define TFT_MOSI  11
 #define TFT_MISO  13
@@ -33,8 +36,16 @@
 #define I2C_SCL    7
 
 #define PCF8574_ADDRESS 0x20
-
 #define TFT_SPI_HOST SPI2_HOST
+
+// Joystick ADC1 channels
+#define LEFT_X_CHANNEL  ADC_CHANNEL_0
+#define LEFT_Y_CHANNEL  ADC_CHANNEL_1
+#define RIGHT_X_CHANNEL ADC_CHANNEL_3
+#define RIGHT_Y_CHANNEL ADC_CHANNEL_4
+
+#define JOYSTICK_DEADZONE 600
+#define CENTER_SAMPLES 32
 
 static const char *TAG = "RETROBOX";
 
@@ -45,23 +56,25 @@ static uint16_t *framebuffer = NULL;
 static i2c_master_bus_handle_t i2c_bus = NULL;
 static i2c_master_dev_handle_t pcf_device = NULL;
 
-static uint8_t button_state = 0xFF;
+static adc_oneshot_unit_handle_t adc_handle = NULL;
 
-// Button assignments
-enum {
-    BUTTON_A = 0,
-    BUTTON_B,
-    BUTTON_X,
-    BUTTON_Y,
-    BUTTON_START,
-    BUTTON_SELECT,
-    BUTTON_BACK,
-    BUTTON_L1
-};
+static uint8_t button_state = 0xFF;
 
 static const char *button_names[8] = {
     "A", "B", "X", "Y",
     "START", "SELECT", "BACK", "L1"
+};
+
+static const char *direction_names[3] = {
+    "LEFT", "CENTER", "RIGHT"
+};
+
+static int joystick_center[4] = {
+    2048, 2048, 2048, 2048
+};
+
+static int previous_direction[4] = {
+    0, 0, 0, 0
 };
 
 // ---------------- DISPLAY ----------------
@@ -122,7 +135,7 @@ static void display_init(void)
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 
-    ESP_LOGI(TAG, "ILI9488 display initialized");
+    ESP_LOGI(TAG, "ILI9488 initialized");
 }
 
 // ---------------- TEST SCREEN ----------------
@@ -162,7 +175,7 @@ static void draw_test_screen(void)
         )
     );
 
-    ESP_LOGI(TAG, "Test screen sent");
+    ESP_LOGI(TAG, "Display test pattern sent");
 }
 
 // ---------------- PCF8574 ----------------
@@ -199,21 +212,14 @@ static esp_err_t pcf8574_init(void)
 
     if (err != ESP_OK) return err;
 
-    // Set all eight pins to input mode
     uint8_t release_pins = 0xFF;
 
-    err = i2c_master_transmit(
+    return i2c_master_transmit(
         pcf_device,
         &release_pins,
         1,
         100
     );
-
-    if (err == ESP_OK) {
-        ESP_LOGI(TAG, "PCF8574 initialized");
-    }
-
-    return err;
 }
 
 static bool pcf8574_read_buttons(void)
@@ -222,14 +228,12 @@ static bool pcf8574_read_buttons(void)
 
     uint8_t value = 0xFF;
 
-    esp_err_t err = i2c_master_receive(
+    if (i2c_master_receive(
         pcf_device,
         &value,
         1,
         100
-    );
-
-    if (err != ESP_OK) {
+    ) != ESP_OK) {
         return false;
     }
 
@@ -241,8 +245,149 @@ static bool button_pressed(uint8_t button)
 {
     if (button > 7) return false;
 
-    // PCF8574 buttons are active LOW
     return (button_state & (1U << button)) == 0;
+}
+
+// ---------------- JOYSTICKS ----------------
+
+static esp_err_t joystick_init(void)
+{
+    adc_oneshot_unit_init_cfg_t unit_config = {
+        .unit_id = ADC_UNIT_1,
+        .ulp_mode = ADC_ULP_MODE_DISABLE
+    };
+
+    ESP_ERROR_CHECK(
+        adc_oneshot_new_unit(
+            &unit_config,
+            &adc_handle
+        )
+    );
+
+    adc_channel_t channels[4] = {
+        LEFT_X_CHANNEL,
+        LEFT_Y_CHANNEL,
+        RIGHT_X_CHANNEL,
+        RIGHT_Y_CHANNEL
+    };
+
+    adc_oneshot_chan_cfg_t channel_config = {
+        .atten = ADC_ATTEN_DB_12,
+        .bitwidth = ADC_BITWIDTH_DEFAULT
+    };
+
+    for (int i = 0; i < 4; i++) {
+        ESP_ERROR_CHECK(
+            adc_oneshot_config_channel(
+                adc_handle,
+                channels[i],
+                &channel_config
+            )
+        );
+    }
+
+    ESP_LOGI(TAG, "Four joystick axes configured");
+
+    // Calibrate joystick resting positions
+    int total[4] = {0, 0, 0, 0};
+
+    for (int sample = 0; sample < CENTER_SAMPLES; sample++) {
+        for (int i = 0; i < 4; i++) {
+            int raw = 0;
+
+            ESP_ERROR_CHECK(
+                adc_oneshot_read(
+                    adc_handle,
+                    channels[i],
+                    &raw
+                )
+            );
+
+            total[i] += raw;
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    for (int i = 0; i < 4; i++) {
+        joystick_center[i] = total[i] / CENTER_SAMPLES;
+    }
+
+    ESP_LOGI(TAG, "Joystick centers calibrated");
+
+    return ESP_OK;
+}
+
+static int joystick_direction(int value, int center)
+{
+    int difference = value - center;
+
+    if (difference < -JOYSTICK_DEADZONE) return -1;
+    if (difference > JOYSTICK_DEADZONE) return 1;
+
+    return 0;
+}
+
+static void joystick_update(void)
+{
+    adc_channel_t channels[4] = {
+        LEFT_X_CHANNEL,
+        LEFT_Y_CHANNEL,
+        RIGHT_X_CHANNEL,
+        RIGHT_Y_CHANNEL
+    };
+
+    const char *axis_names[4] = {
+        "LEFT X",
+        "LEFT Y",
+        "RIGHT X",
+        "RIGHT Y"
+    };
+
+    for (int i = 0; i < 4; i++) {
+        int raw = 0;
+
+        if (adc_oneshot_read(
+            adc_handle,
+            channels[i],
+            &raw
+        ) != ESP_OK) {
+            continue;
+        }
+
+        int direction = joystick_direction(
+            raw,
+            joystick_center[i]
+        );
+
+        if (direction != previous_direction[i]) {
+            if (i == 0 || i == 2) {
+                const char *name =
+                    direction < 0 ? "LEFT" :
+                    direction > 0 ? "RIGHT" : "CENTER";
+
+                ESP_LOGI(
+                    TAG,
+                    "%s: %s",
+                    axis_names[i],
+                    name
+                );
+            } else {
+                const char *name =
+                    direction < 0 ? "UP" :
+                    direction > 0 ? "DOWN" : "CENTER";
+
+                ESP_LOGI(
+                    TAG,
+                    "%s: %s",
+                    axis_names[i],
+                    name
+                );
+            }
+
+            previous_direction[i] = direction;
+        }
+    }
 }
 
 // ---------------- MAIN ----------------
@@ -262,28 +407,26 @@ void app_main(void)
     display_init();
     draw_test_screen();
 
-    esp_err_t err = pcf8574_init();
-
-    if (err != ESP_OK) {
-        ESP_LOGW(
-            TAG,
-            "PCF8574 unavailable: %s",
-            esp_err_to_name(err)
-        );
+    if (pcf8574_init() == ESP_OK) {
+        ESP_LOGI(TAG, "PCF8574 initialized");
+    } else {
+        ESP_LOGW(TAG, "PCF8574 not detected");
     }
 
-    uint8_t previous_state = 0xFF;
+    ESP_ERROR_CHECK(joystick_init());
+
+    uint8_t previous_buttons = 0xFF;
+
+    ESP_LOGI(TAG, "RetroBox input system ready");
 
     while (1) {
         if (pcf8574_read_buttons()) {
-            for (uint8_t i = 0; i < 8; i++) {
-                bool current_pressed =
-                    button_pressed(i);
+            for (int i = 0; i < 8; i++) {
+                bool current_pressed = button_pressed(i);
+                bool old_pressed =
+                    (previous_buttons & (1U << i)) == 0;
 
-                bool previous_pressed =
-                    (previous_state & (1U << i)) == 0;
-
-                if (current_pressed && !previous_pressed) {
+                if (current_pressed && !old_pressed) {
                     ESP_LOGI(
                         TAG,
                         "%s pressed",
@@ -292,8 +435,10 @@ void app_main(void)
                 }
             }
 
-            previous_state = button_state;
+            previous_buttons = button_state;
         }
+
+        joystick_update();
 
         vTaskDelay(pdMS_TO_TICKS(20));
     }
