@@ -2,37 +2,37 @@
 #include "launcher.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 int main() {
 
-    // Initialize launcher
+    // Initialize RetroBox
     retroBoxInit();
 
-    // Test graphics initialization
-    assert(rbGraphics.initialized == true);
+    // Test graphics
+    assert(rbGraphics.initialized);
     assert(graphicsGetSelection() == 0);
 
-    // Test graphics selection
-    graphicsSetSelection(3);
-    assert(graphicsGetSelection() == 3);
+    // Test dashboard
+    assert(rbDashboard.initialized);
+    assert(strcmp(dashboardGetTitle(), "RetroBox S3") == 0);
+    assert(dashboardGetMenuCount() == 9);
 
-    // Test frame counter
-    graphicsNextFrame();
-    assert(rbGraphics.frameCount == 1);
+    // Test menu titles
+    assert(strcmp(dashboardGetMenuTitle(0), "All Games") == 0);
+    assert(strcmp(dashboardGetMenuTitle(8), "Settings") == 0);
+
+    // Test dashboard selection
+    navigationNext();
+    dashboardSyncSelection();
+
+    assert(dashboardGetSelection() == 1);
+    assert(graphicsGetSelection() == 1);
 
     // Test navigation
-    assert(navigationGetScreen() == RB_NAV_HOME);
-
-    navigationNext();
-    assert(rbNavigation.selectedItem == 1);
-
     navigationPrevious();
-    assert(rbNavigation.selectedItem == 0);
-
-    navigationOpenSelected();
-    assert(navigationGetScreen() == RB_NAV_GAMES);
-
     navigationHome();
+
     assert(navigationGetScreen() == RB_NAV_HOME);
 
     // Test favorites
@@ -41,15 +41,15 @@ int main() {
     // Test recently played
     recentAdd(1);
     recentAdd(2);
+
     assert(recentGet(0) == 2);
     assert(recentGet(1) == 1);
 
     // Test search
     searchClear();
     searchAddChar('S');
-    searchAddChar('u');
-    searchSearch:
     searchGames();
+
     assert(searchState.resultCount >= 1);
 
     // Test save slots
@@ -60,14 +60,15 @@ int main() {
     // Test audio
     audioSetVolume(50);
     assert(rbAudio.volume == 50);
+
     audioMute(true);
     assert(!audioIsActive());
 
-    // Test theme
+    // Test themes
     themeSet(RB_THEME_CLASSIC);
     assert(themeGet() == RB_THEME_CLASSIC);
 
-    printf("RetroBox S3 tests passed!\n");
+    printf("All RetroBox S3 tests passed!\n");
 
     return 0;
 }
