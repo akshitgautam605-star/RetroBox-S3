@@ -16,5 +16,7 @@ void dashboard_init(
 
 void dashboard_set_selection(int selection);
 void dashboard_show(void);
+void dashboard_open_selected(void);
+void dashboard_go_back(void);
 
 #endif
