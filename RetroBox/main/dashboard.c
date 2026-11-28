@@ -4,13 +4,22 @@
 #define W 480
 #define H 320
 
+#define BG       0x0841
+#define WHITE    0xFFFF
+#define YELLOW   0xFFE0
+#define CYAN     0x07FF
+#define DARK     0x1082
+#define HEADER   0x18E3
+
 static esp_lcd_panel_handle_t display;
 static uint16_t *screen;
+
 static int selected_item = 0;
+static int current_page = -1;
 
 static void pixel(int x, int y, uint16_t color)
 {
-    if (x >= 0 && x < W && y >= 0 && y < H) {
+    if (screen && x >= 0 && x < W && y >= 0 && y < H) {
         screen[y * W + x] = color;
     }
 }
@@ -108,46 +117,24 @@ static void draw_card(int x, int y, const char *label,
 {
     rectangle(x, y, 135, 82, 0x2104);
     rectangle(x + 4, y + 4, 127, 74, color);
-    rectangle(x + 4, y + 55, 127, 23, 0x1082);
-    text(x + 12, y + 63, label, 0xFFFF);
+    rectangle(x + 4, y + 55, 127, 23, DARK);
+    text(x + 12, y + 63, label, WHITE);
 
     if (selected_item == item) {
-        border(x, y, 135, 82, 0xFFE0);
+        border(x, y, 135, 82, YELLOW);
     }
 }
 
-void dashboard_init(esp_lcd_panel_handle_t panel,
-                    uint16_t *framebuffer)
+static void draw_dashboard(void)
 {
-    display = panel;
-    screen = framebuffer;
-    selected_item = 0;
-}
+    rectangle(0, 0, W, H, BG);
 
-void dashboard_set_selection(int selection)
-{
-    if (selection < 0 || selection >= DASHBOARD_ITEMS) {
-        return;
-    }
+    rectangle(0, 0, W, 48, HEADER);
+    text(16, 12, "RETROBOX", WHITE);
+    text(360, 12, "GAME CONSOLE", YELLOW);
 
-    selected_item = selection;
-    dashboard_show();
-}
-
-void dashboard_show(void)
-{
-    if (display == NULL || screen == NULL) {
-        return;
-    }
-
-    rectangle(0, 0, W, H, 0x0841);
-
-    rectangle(0, 0, W, 48, 0x18E3);
-    text(16, 12, "RETROBOX", 0xFFFF);
-    text(360, 12, "GAME CONSOLE", 0xFFE0);
-
-    text(18, 62, "YOUR GAME LIBRARY", 0xFFFF);
-    text(18, 76, "SELECT A CATEGORY", 0x07FF);
+    text(18, 62, "YOUR GAME LIBRARY", WHITE);
+    text(18, 76, "SELECT A CATEGORY", CYAN);
 
     draw_card(15, 105, "GAMES", 0x03EF, 0);
     draw_card(172, 105, "SYSTEMS", 0x401F, 1);
@@ -157,9 +144,102 @@ void dashboard_show(void)
     draw_card(172, 205, "SETTINGS", 0x001F, 4);
     draw_card(329, 205, "SAVES", 0x07E0, 5);
 
-    rectangle(0, 300, W, 20, 0x18E3);
-    text(12, 306, "RETROBOX S3", 0xFFFF);
-    text(350, 306, "READY", 0x07E0);
+    rectangle(0, 300, W, 20, HEADER);
+    text(12, 306, "RETROBOX S3", WHITE);
+    text(350, 306, "READY", CYAN);
+}
+
+static void draw_page(void)
+{
+    static const char *titles[DASHBOARD_ITEMS] = {
+        "GAMES", "SYSTEMS", "SEARCH",
+        "FAVORITES", "SETTINGS", "SAVES"
+    };
+
+    rectangle(0, 0, W, H, BG);
+    rectangle(0, 0, W, 48, HEADER);
+
+    text(16, 12, "RETROBOX", WHITE);
+    text(350, 12, "MENU", YELLOW);
+
+    text(20, 75, titles[current_page], YELLOW);
+    rectangle(20, 100, 440, 2, CYAN);
+
+    if (current_page == 0) {
+        text(30, 135, "GAME LIBRARY", WHITE);
+        text(30, 165, "SD CARD NOT CONNECTED", YELLOW);
+        text(30, 195, "CONNECT SD CARD LATER", CYAN);
+    } else if (current_page == 1) {
+        text(30, 135, "SUPPORTED SYSTEMS", WHITE);
+        text(30, 165, "EMULATOR SETUP PENDING", CYAN);
+    } else if (current_page == 2) {
+        text(30, 135, "SEARCH GAMES", WHITE);
+        text(30, 165, "GAME SEARCH COMING SOON", CYAN);
+    } else if (current_page == 3) {
+        text(30, 135, "FAVORITE GAMES", WHITE);
+        text(30, 165, "NO FAVORITES YET", CYAN);
+    } else if (current_page == 4) {
+        text(30, 135, "CONSOLE SETTINGS", WHITE);
+        text(30, 165, "SETTINGS MENU COMING SOON", CYAN);
+    } else if (current_page == 5) {
+        text(30, 135, "SAVE MANAGER", WHITE);
+        text(30, 165, "SAVE MANAGER COMING SOON", CYAN);
+    }
+
+    rectangle(0, 300, W, 20, HEADER);
+    text(12, 306, "B BUTTON TO GO BACK", WHITE);
+}
+
+void dashboard_init(esp_lcd_panel_handle_t panel,
+                    uint16_t *framebuffer)
+{
+    display = panel;
+    screen = framebuffer;
+    selected_item = 0;
+    current_page = -1;
+}
+
+void dashboard_set_selection(int selection)
+{
+    if (selection < 0 || selection >= DASHBOARD_ITEMS) {
+        return;
+    }
+
+    if (current_page != -1) {
+        return;
+    }
+
+    selected_item = selection;
+    dashboard_show();
+}
+
+void dashboard_open_selected(void)
+{
+    if (selected_item < 0 || selected_item >= DASHBOARD_ITEMS) {
+        return;
+    }
+
+    current_page = selected_item;
+    dashboard_show();
+}
+
+void dashboard_go_back(void)
+{
+    current_page = -1;
+    dashboard_show();
+}
+
+void dashboard_show(void)
+{
+    if (display == NULL || screen == NULL) {
+        return;
+    }
+
+    if (current_page == -1) {
+        draw_dashboard();
+    } else {
+        draw_page();
+    }
 
     esp_lcd_panel_draw_bitmap(
         display, 0, 0, W, H, screen
