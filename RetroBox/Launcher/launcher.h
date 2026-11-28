@@ -8,6 +8,7 @@
 #include "display_renderer.h"
 #include "screen_draw.h"
 #include "text_renderer.h"
+#include "dashboard_layout.h"
 #include "dashboard_renderer.h"
 #include "game_library.h"
 #include "game_search.h"
@@ -46,6 +47,8 @@ inline void retroBoxInit() {
     recentClear();
     controlsClear();
     sdResetInfo();
+
+    dashboardRendererDraw();
 }
 
 inline void retroBoxReturnHome() {
@@ -53,4 +56,5 @@ inline void retroBoxReturnHome() {
     navigationHome();
     graphicsSetSelection(0);
     dashboardSyncSelection();
+    dashboardRendererDraw();
 }
