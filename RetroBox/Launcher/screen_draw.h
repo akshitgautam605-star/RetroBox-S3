@@ -119,6 +119,15 @@ inline void screenDrawSetColors(
     rbScreenDraw.textColor = text;
 }
 
+// Compatibility with the text renderer
+inline void screenDrawRecordOperation() {
+    if (!rbScreenDraw.initialized) {
+        return;
+    }
+
+    rbScreenDraw.drawOperations++;
+}
+
 inline uint16_t screenDrawGetPixel(int x, int y) {
     if (x < 0 || x >= RB_SCREEN_WIDTH ||
         y < 0 || y >= RB_SCREEN_HEIGHT) {
