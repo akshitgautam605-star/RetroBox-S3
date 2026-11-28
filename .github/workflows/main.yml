@@ -24,7 +24,7 @@ jobs:
       - name: Build ESP32-S3 test firmware
         working-directory: retro-go
         run: |
-          python rg_tool.py build-img launcher --target esp32s3-devkit-c
+          python rg_tool.py build-img launcher --target esp32-s3-devkit-c
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
