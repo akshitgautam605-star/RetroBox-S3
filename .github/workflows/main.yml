@@ -1,4 +1,5 @@
-name: RetroBox S3 Cloud Build
+
+name: RetroBox S3 Firmware Build
 
 on:
   workflow_dispatch:
@@ -7,60 +8,54 @@ on:
       - main
 
 jobs:
-
   launcher-test:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout RetroBox repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile launcher test
+      - name: Compile launcher tests
         run: |
           g++ -std=c++11 -Wall -Wextra \
             -I RetroBox/Launcher \
             RetroBox/Launcher/test_main.cpp \
             RetroBox/Launcher/launcher.cpp \
-            -o retrobox_launcher_test
+            -o retrobox_test
 
       - name: Run launcher tests
-        run: ./retrobox_launcher_test
+        run: ./retrobox_test
 
-  build:
+  firmware-build:
     runs-on: ubuntu-latest
 
     container:
-      image: espressif/idf:v4.4.8
+      image: espressif/idf:release-v5.3
 
     steps:
-      - name: Checkout RetroBox repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Clone Retro-Go
-        run: |
-          git clone --depth 1 https://github.com/ducalex/retro-go.git retro-go
-
-      - name: Activate ESP-IDF
-        working-directory: retro-go
+      - name: Configure ESP32-S3
+        working-directory: RetroBox
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
-          idf.py --version
+          idf.py set-target esp32s3
 
-      - name: Build firmware image
-        working-directory: retro-go
+      - name: Build RetroBox firmware
+        working-directory: RetroBox
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
-          python rg_tool.py build-img launcher --target esp32-s3-devkit
+          idf.py build
 
-      - name: Upload firmware artifacts
+      - name: Upload firmware
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: RetroBox-S3-firmware
+          name: RetroBox-S3-Firmware
           path: |
-            retro-go/*.img
-            retro-go/launcher/build/*.bin
-            retro-go/launcher/build/*.elf
+            RetroBox/build/*.bin
+            RetroBox/build/*.elf
           if-no-files-found: warn
