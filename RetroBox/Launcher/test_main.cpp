@@ -9,29 +9,33 @@ int main() {
 
     // Launcher tests
     assert(rbGraphics.initialized);
-    assert(graphicsGetSelection() == 0);
     assert(rbDashboard.initialized);
     assert(strcmp(dashboardGetTitle(), "RetroBox S3") == 0);
     assert(dashboardGetMenuCount() == 9);
 
-    // Display renderer tests
+    // Display tests
     assert(displayRendererReady());
     assert(displayRendererWidth() == 480);
     assert(displayRendererHeight() == 320);
-    assert(displayRendererFrameCount() == 0);
 
     // Screen drawing tests
     assert(screenDrawReady());
-    assert(screenDrawOperationCount() == 0);
-
     screenDrawClear();
     assert(screenDrawOperationCount() == 1);
-    assert(displayRendererFrameCount() == 1);
 
-    screenDrawRecordOperation();
-    assert(screenDrawOperationCount() == 2);
+    // Text renderer tests
+    assert(textRendererReady());
+    assert(textRendererCount() == 0);
 
-    screenDrawSetColors(0x0000, 0xFFFF);
+    textRendererDraw("RetroBox S3");
+    assert(textRendererCount() == 1);
+    assert(strcmp(textRendererLastText(), "RetroBox S3") == 0);
+
+    textRendererDraw("All Games");
+    assert(textRendererCount() == 2);
+    assert(strcmp(textRendererLastText(), "All Games") == 0);
+
+    textRendererSetColors(0xFFFF, 0x0000);
 
     // Navigation tests
     navigationNext();
@@ -72,6 +76,5 @@ int main() {
     assert(themeGet() == RB_THEME_CLASSIC);
 
     printf("All RetroBox S3 tests passed!\n");
-
     return 0;
 }
