@@ -13,12 +13,13 @@
 
 #include "driver/spi_master.h"
 #include "driver/i2c_master.h"
-
 #include "esp_adc/adc_oneshot.h"
 
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_ili9488.h"
+
+#include "sd_manager.h"
 
 #define TFT_WIDTH   480
 #define TFT_HEIGHT  320
@@ -63,10 +64,6 @@ static uint8_t button_state = 0xFF;
 static const char *button_names[8] = {
     "A", "B", "X", "Y",
     "START", "SELECT", "BACK", "L1"
-};
-
-static const char *direction_names[3] = {
-    "LEFT", "CENTER", "RIGHT"
 };
 
 static int joystick_center[4] = {
@@ -288,7 +285,6 @@ static esp_err_t joystick_init(void)
 
     ESP_LOGI(TAG, "Four joystick axes configured");
 
-    // Calibrate joystick resting positions
     int total[4] = {0, 0, 0, 0};
 
     for (int sample = 0; sample < CENTER_SAMPLES; sample++) {
@@ -366,27 +362,39 @@ static void joystick_update(void)
                     direction < 0 ? "LEFT" :
                     direction > 0 ? "RIGHT" : "CENTER";
 
-                ESP_LOGI(
-                    TAG,
-                    "%s: %s",
-                    axis_names[i],
-                    name
-                );
+                ESP_LOGI(TAG, "%s: %s", axis_names[i], name);
             } else {
                 const char *name =
                     direction < 0 ? "UP" :
                     direction > 0 ? "DOWN" : "CENTER";
 
-                ESP_LOGI(
-                    TAG,
-                    "%s: %s",
-                    axis_names[i],
-                    name
-                );
+                ESP_LOGI(TAG, "%s: %s", axis_names[i], name);
             }
 
             previous_direction[i] = direction;
         }
+    }
+}
+
+// ---------------- MICROSD ----------------
+
+static void sd_init(void)
+{
+    ESP_LOGI(TAG, "Initializing microSD card");
+
+    esp_err_t err = sdManagerInit();
+
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "microSD card ready");
+        sdManagerListGames();
+    } else {
+        ESP_LOGW(
+            TAG,
+            "microSD unavailable: %s",
+            esp_err_to_name(err)
+        );
+
+        ESP_LOGW(TAG, "RetroBox will continue without SD");
     }
 }
 
@@ -414,6 +422,9 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(joystick_init());
+
+    // Initialize SD after the other peripherals
+    sd_init();
 
     uint8_t previous_buttons = 0xFF;
 
