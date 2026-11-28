@@ -20,7 +20,6 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_ili9488.h"
 
-#include "sd_manager.h"
 #include "dashboard.h"
 
 #define TFT_WIDTH   480
@@ -59,10 +58,20 @@ static i2c_master_dev_handle_t pcf_device = NULL;
 static adc_oneshot_unit_handle_t adc_handle = NULL;
 
 static uint8_t button_state = 0xFF;
+static int selected_index = 0;
 
 static const char *button_names[8] = {
     "A", "B", "X", "Y",
     "START", "SELECT", "BACK", "L1"
+};
+
+static const char *section_names[6] = {
+    "GAMES",
+    "SYSTEMS",
+    "SEARCH",
+    "FAVORITES",
+    "SETTINGS",
+    "SAVES"
 };
 
 static int joystick_center[4] = {
@@ -321,6 +330,42 @@ static int joystick_direction(int value, int center)
     return 0;
 }
 
+// ---------------- DASHBOARD NAVIGATION ----------------
+
+static void move_dashboard(int axis, int direction)
+{
+    int row = selected_index / 3;
+    int column = selected_index % 3;
+
+    if (axis == 0) {
+        // Left and right movement
+        column += direction;
+
+        if (column < 0) column = 0;
+        if (column > 2) column = 2;
+    } else {
+        // Up and down movement
+        row += direction;
+
+        if (row < 0) row = 0;
+        if (row > 1) row = 1;
+    }
+
+    int new_selection = row * 3 + column;
+
+    if (new_selection != selected_index) {
+        selected_index = new_selection;
+
+        dashboard_set_selection(selected_index);
+
+        ESP_LOGI(
+            TAG,
+            "Selected dashboard item: %s",
+            section_names[selected_index]
+        );
+    }
+}
+
 static void joystick_update(void)
 {
     adc_channel_t channels[4] = {
@@ -328,13 +373,6 @@ static void joystick_update(void)
         LEFT_Y_CHANNEL,
         RIGHT_X_CHANNEL,
         RIGHT_Y_CHANNEL
-    };
-
-    const char *axis_names[4] = {
-        "LEFT X",
-        "LEFT Y",
-        "RIGHT X",
-        "RIGHT Y"
     };
 
     for (int i = 0; i < 4; i++) {
@@ -354,39 +392,46 @@ static void joystick_update(void)
         );
 
         if (direction != previous_direction[i]) {
-            const char *name;
 
-            if (i == 0 || i == 2) {
-                name = direction < 0 ? "LEFT" :
-                       direction > 0 ? "RIGHT" : "CENTER";
-            } else {
-                name = direction < 0 ? "UP" :
-                       direction > 0 ? "DOWN" : "CENTER";
+            if (direction != 0) {
+                if (i == 0) {
+                    move_dashboard(0, direction);
+                } else if (i == 1) {
+                    move_dashboard(1, direction);
+                }
             }
-
-            ESP_LOGI(TAG, "%s: %s", axis_names[i], name);
 
             previous_direction[i] = direction;
         }
     }
 }
 
-// ---------------- SD CARD ----------------
+// ---------------- BUTTON ACTIONS ----------------
 
-static void sd_init(void)
+static void handle_button_press(int button)
 {
-    ESP_LOGI(TAG, "Initializing microSD");
-
-    esp_err_t err = sdManagerInit();
-
-    if (err == ESP_OK) {
-        ESP_LOGI(TAG, "microSD ready");
-        sdManagerListGames();
-    } else {
-        ESP_LOGW(
+    if (button == 0) {
+        // A button
+        ESP_LOGI(
             TAG,
-            "microSD unavailable: %s",
-            esp_err_to_name(err)
+            "A pressed: Opening %s",
+            section_names[selected_index]
+        );
+    }
+
+    if (button == 1) {
+        // B button
+        selected_index = 0;
+        dashboard_set_selection(selected_index);
+
+        ESP_LOGI(TAG, "Returned to GAMES");
+    }
+
+    if (button >= 2 && button < 8) {
+        ESP_LOGI(
+            TAG,
+            "%s pressed",
+            button_names[button]
         );
     }
 }
@@ -405,33 +450,28 @@ void app_main(void)
         )
     );
 
-    // Initialize display
     display_init();
     draw_test_screen();
 
-    // Initialize dashboard
     if (framebuffer != NULL) {
         dashboard_init(panel, framebuffer);
         dashboard_show();
+
         ESP_LOGI(TAG, "Dashboard displayed");
     }
 
-    // Initialize buttons
     if (pcf8574_init() == ESP_OK) {
         ESP_LOGI(TAG, "PCF8574 initialized");
     } else {
         ESP_LOGW(TAG, "PCF8574 unavailable");
     }
 
-    // Initialize joysticks
     ESP_ERROR_CHECK(joystick_init());
 
-    // Initialize SD card
-    sd_init();
+    ESP_LOGI(TAG, "SD card setup postponed");
+    ESP_LOGI(TAG, "Dashboard navigation ready");
 
     uint8_t previous_buttons = 0xFF;
-
-    ESP_LOGI(TAG, "RetroBox input system ready");
 
     while (1) {
         if (pcf8574_read_buttons()) {
@@ -442,11 +482,7 @@ void app_main(void)
                     (previous_buttons & (1U << i)) == 0;
 
                 if (current_pressed && !old_pressed) {
-                    ESP_LOGI(
-                        TAG,
-                        "%s pressed",
-                        button_names[i]
-                    );
+                    handle_button_press(i);
                 }
             }
 
