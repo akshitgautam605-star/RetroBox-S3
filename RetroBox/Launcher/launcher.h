@@ -9,6 +9,7 @@
 #include "ui_layout.h"
 #include "menu_data.h"
 #include "graphics.h"
+#include "dashboard.h"
 
 // Game systems
 #include "game_library.h"
@@ -31,11 +32,11 @@
 // Navigation
 #include "navigation.h"
 
-// IMPORTANT: Declare launcher functions
+// Launcher functions
 void launcherInit();
 void launcherHome();
 
-// Initialize all launcher modules
+// Initialize all modules
 inline void retroBoxInit() {
 
     launcherInit();
@@ -46,6 +47,7 @@ inline void retroBoxInit() {
     navigationInit();
 
     graphicsInit();
+    dashboardInit();
 
     themeSet(RB_THEME_NEON);
 
@@ -55,11 +57,12 @@ inline void retroBoxInit() {
     sdResetInfo();
 }
 
-// Return to launcher home
+// Return to home
 inline void retroBoxReturnHome() {
 
     launcherHome();
     navigationHome();
 
     graphicsSetSelection(0);
+    dashboardSyncSelection();
 }
