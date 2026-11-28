@@ -1,3 +1,4 @@
+
 // ========================================
 // RetroBox S3 - Launcher Integration
 // ========================================
@@ -30,6 +31,10 @@
 // Navigation
 #include "navigation.h"
 
+// IMPORTANT: Declare launcher functions
+void launcherInit();
+void launcherHome();
+
 // Initialize all launcher modules
 inline void retroBoxInit() {
 
@@ -40,13 +45,10 @@ inline void retroBoxInit() {
     audioInit();
     navigationInit();
 
-    // Initialize graphics
     graphicsInit();
 
-    // Default theme
     themeSet(RB_THEME_NEON);
 
-    // Reset other systems
     searchClear();
     recentClear();
     controlsClear();
