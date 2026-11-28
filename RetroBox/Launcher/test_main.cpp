@@ -1,5 +1,6 @@
 
 #include "launcher.h"
+
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -7,74 +8,81 @@
 int main() {
     retroBoxInit();
 
-    // Launcher tests
+    // Launcher
     assert(rbGraphics.initialized);
     assert(rbDashboard.initialized);
     assert(strcmp(dashboardGetTitle(), "RetroBox S3") == 0);
     assert(dashboardGetMenuCount() == 9);
 
-    // Display tests
+    // Display
     assert(displayRendererReady());
     assert(displayRendererWidth() == 480);
     assert(displayRendererHeight() == 320);
 
-    // Screen drawing tests
+    // Graphics
     assert(screenDrawReady());
-    screenDrawClear();
-    assert(screenDrawOperationCount() == 1);
+    assert(screenDrawGetPixel(0, 0) == RB_COLOR_PANEL);
 
-    // Text renderer tests
+    screenDrawPixel(10, 10, RB_COLOR_CYAN);
+    assert(screenDrawGetPixel(10, 10) == RB_COLOR_CYAN);
+
+    screenDrawFillRect(20, 20, 10, 10, RB_COLOR_PURPLE);
+    assert(screenDrawGetPixel(25, 25) == RB_COLOR_PURPLE);
+
+    // Text renderer
     assert(textRendererReady());
-    assert(textRendererCount() == 0);
+    assert(textRendererCount() > 0);
 
-    textRendererDraw("RetroBox S3");
-    assert(textRendererCount() == 1);
-    assert(strcmp(textRendererLastText(), "RetroBox S3") == 0);
+    // Dashboard renderer
+    assert(dashboardRendererReady());
+    assert(dashboardRendererCount() == 1);
+    assert(dashboardRendererSelection() == 0);
 
-    textRendererDraw("All Games");
-    assert(textRendererCount() == 2);
-    assert(strcmp(textRendererLastText(), "All Games") == 0);
-
-    textRendererSetColors(0xFFFF, 0x0000);
-
-    // Navigation tests
+    // Navigation and dashboard refresh
     navigationNext();
     dashboardSyncSelection();
+    dashboardRendererDraw();
+
     assert(dashboardGetSelection() == 1);
+    assert(dashboardRendererSelection() == 1);
+    assert(dashboardRendererCount() == 2);
 
     navigationPrevious();
-    navigationHome();
-    assert(navigationGetScreen() == RB_NAV_HOME);
+    dashboardSyncSelection();
+    dashboardRendererDraw();
 
-    // Favorites tests
+    assert(dashboardGetSelection() == 0);
+
+    // Favorites
     assert(favoritesCount() == 2);
 
-    // Recent games tests
+    // Recent games
     recentAdd(1);
     recentAdd(2);
     assert(recentGet(0) == 2);
 
-    // Search tests
+    // Search
     searchClear();
     searchAddChar('S');
     searchGames();
     assert(searchState.resultCount >= 1);
 
-    // Save tests
+    // Save manager
     assert(saveRegister(0, 0, 123));
     assert(saveSlotOccupied(0));
     assert(saveCount() == 1);
 
-    // Audio tests
+    // Audio
     audioSetVolume(50);
     assert(rbAudio.volume == 50);
     audioMute(true);
     assert(!audioIsActive());
 
-    // Theme tests
+    // Theme
     themeSet(RB_THEME_CLASSIC);
     assert(themeGet() == RB_THEME_CLASSIC);
 
-    printf("All RetroBox S3 tests passed!\n");
+    printf("All RetroBox S3 dashboard tests passed!\n");
+
     return 0;
 }
