@@ -5,5 +5,6 @@ idf_component_register(
     REQUIRES
         esp_lcd
         esp_lcd_ili9488
+        esp_adc
         driver
 )
