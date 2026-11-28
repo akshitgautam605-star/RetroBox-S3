@@ -6,6 +6,7 @@
 #include "graphics.h"
 #include "dashboard.h"
 #include "display_renderer.h"
+#include "screen_draw.h"
 #include "game_library.h"
 #include "game_search.h"
 #include "favorites.h"
@@ -23,14 +24,20 @@ void launcherHome();
 
 inline void retroBoxInit() {
     launcherInit();
+
     favoritesInit();
     saveManagerInit();
     audioInit();
     navigationInit();
+
     graphicsInit();
     dashboardInit();
+
     displayRendererInit();
+    screenDrawInit();
+
     themeSet(RB_THEME_NEON);
+
     searchClear();
     recentClear();
     controlsClear();
