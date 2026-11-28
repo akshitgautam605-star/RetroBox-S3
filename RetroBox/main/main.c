@@ -13,6 +13,7 @@
 
 #include "driver/spi_master.h"
 #include "driver/i2c_master.h"
+
 #include "esp_adc/adc_oneshot.h"
 
 #include "esp_lcd_panel_io.h"
@@ -20,11 +21,11 @@
 #include "esp_lcd_ili9488.h"
 
 #include "sd_manager.h"
+#include "dashboard.h"
 
 #define TFT_WIDTH   480
 #define TFT_HEIGHT  320
 
-// Provisional TFT pins
 #define TFT_SCLK  12
 #define TFT_MOSI  11
 #define TFT_MISO  13
@@ -32,14 +33,12 @@
 #define TFT_DC     9
 #define TFT_RST    8
 
-// Provisional I2C pins
 #define I2C_SDA    6
 #define I2C_SCL    7
 
 #define PCF8574_ADDRESS 0x20
 #define TFT_SPI_HOST SPI2_HOST
 
-// Joystick ADC1 channels
 #define LEFT_X_CHANNEL  ADC_CHANNEL_0
 #define LEFT_Y_CHANNEL  ADC_CHANNEL_1
 #define RIGHT_X_CHANNEL ADC_CHANNEL_3
@@ -135,7 +134,7 @@ static void display_init(void)
     ESP_LOGI(TAG, "ILI9488 initialized");
 }
 
-// ---------------- TEST SCREEN ----------------
+// ---------------- FRAMEBUFFER ----------------
 
 static void draw_test_screen(void)
 {
@@ -172,7 +171,7 @@ static void draw_test_screen(void)
         )
     );
 
-    ESP_LOGI(TAG, "Display test pattern sent");
+    ESP_LOGI(TAG, "Framebuffer ready");
 }
 
 // ---------------- PCF8574 ----------------
@@ -283,8 +282,6 @@ static esp_err_t joystick_init(void)
         );
     }
 
-    ESP_LOGI(TAG, "Four joystick axes configured");
-
     int total[4] = {0, 0, 0, 0};
 
     for (int sample = 0; sample < CENTER_SAMPLES; sample++) {
@@ -309,7 +306,7 @@ static esp_err_t joystick_init(void)
         joystick_center[i] = total[i] / CENTER_SAMPLES;
     }
 
-    ESP_LOGI(TAG, "Joystick centers calibrated");
+    ESP_LOGI(TAG, "Joysticks calibrated");
 
     return ESP_OK;
 }
@@ -357,35 +354,33 @@ static void joystick_update(void)
         );
 
         if (direction != previous_direction[i]) {
+            const char *name;
+
             if (i == 0 || i == 2) {
-                const char *name =
-                    direction < 0 ? "LEFT" :
-                    direction > 0 ? "RIGHT" : "CENTER";
-
-                ESP_LOGI(TAG, "%s: %s", axis_names[i], name);
+                name = direction < 0 ? "LEFT" :
+                       direction > 0 ? "RIGHT" : "CENTER";
             } else {
-                const char *name =
-                    direction < 0 ? "UP" :
-                    direction > 0 ? "DOWN" : "CENTER";
-
-                ESP_LOGI(TAG, "%s: %s", axis_names[i], name);
+                name = direction < 0 ? "UP" :
+                       direction > 0 ? "DOWN" : "CENTER";
             }
+
+            ESP_LOGI(TAG, "%s: %s", axis_names[i], name);
 
             previous_direction[i] = direction;
         }
     }
 }
 
-// ---------------- MICROSD ----------------
+// ---------------- SD CARD ----------------
 
 static void sd_init(void)
 {
-    ESP_LOGI(TAG, "Initializing microSD card");
+    ESP_LOGI(TAG, "Initializing microSD");
 
     esp_err_t err = sdManagerInit();
 
     if (err == ESP_OK) {
-        ESP_LOGI(TAG, "microSD card ready");
+        ESP_LOGI(TAG, "microSD ready");
         sdManagerListGames();
     } else {
         ESP_LOGW(
@@ -393,8 +388,6 @@ static void sd_init(void)
             "microSD unavailable: %s",
             esp_err_to_name(err)
         );
-
-        ESP_LOGW(TAG, "RetroBox will continue without SD");
     }
 }
 
@@ -412,18 +405,28 @@ void app_main(void)
         )
     );
 
+    // Initialize display
     display_init();
     draw_test_screen();
 
+    // Initialize dashboard
+    if (framebuffer != NULL) {
+        dashboard_init(panel, framebuffer);
+        dashboard_show();
+        ESP_LOGI(TAG, "Dashboard displayed");
+    }
+
+    // Initialize buttons
     if (pcf8574_init() == ESP_OK) {
         ESP_LOGI(TAG, "PCF8574 initialized");
     } else {
-        ESP_LOGW(TAG, "PCF8574 not detected");
+        ESP_LOGW(TAG, "PCF8574 unavailable");
     }
 
+    // Initialize joysticks
     ESP_ERROR_CHECK(joystick_init());
 
-    // Initialize SD after the other peripherals
+    // Initialize SD card
     sd_init();
 
     uint8_t previous_buttons = 0xFF;
@@ -434,6 +437,7 @@ void app_main(void)
         if (pcf8574_read_buttons()) {
             for (int i = 0; i < 8; i++) {
                 bool current_pressed = button_pressed(i);
+
                 bool old_pressed =
                     (previous_buttons & (1U << i)) == 0;
 
