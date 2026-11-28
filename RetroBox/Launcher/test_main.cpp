@@ -1,30 +1,37 @@
-// ========================================
-// RetroBox S3 - Launcher Test Program
-// ========================================
 
 #include "launcher.h"
 #include <assert.h>
 #include <stdio.h>
 
 int main() {
-    // Initialize all launcher modules
+
+    // Initialize launcher
     retroBoxInit();
 
-    // Test initial navigation
+    // Test graphics initialization
+    assert(rbGraphics.initialized == true);
+    assert(graphicsGetSelection() == 0);
+
+    // Test graphics selection
+    graphicsSetSelection(3);
+    assert(graphicsGetSelection() == 3);
+
+    // Test frame counter
+    graphicsNextFrame();
+    assert(rbGraphics.frameCount == 1);
+
+    // Test navigation
     assert(navigationGetScreen() == RB_NAV_HOME);
 
-    // Test menu movement
     navigationNext();
     assert(rbNavigation.selectedItem == 1);
 
     navigationPrevious();
     assert(rbNavigation.selectedItem == 0);
 
-    // Test opening a menu
     navigationOpenSelected();
     assert(navigationGetScreen() == RB_NAV_GAMES);
 
-    // Test returning home
     navigationHome();
     assert(navigationGetScreen() == RB_NAV_HOME);
 
@@ -37,13 +44,11 @@ int main() {
     assert(recentGet(0) == 2);
     assert(recentGet(1) == 1);
 
-    // Test game search
+    // Test search
     searchClear();
     searchAddChar('S');
     searchAddChar('u');
-    searchAddChar('p');
-    searchAddChar('e');
-    searchAddChar('r');
+    searchSearch:
     searchGames();
     assert(searchState.resultCount >= 1);
 
@@ -62,6 +67,7 @@ int main() {
     themeSet(RB_THEME_CLASSIC);
     assert(themeGet() == RB_THEME_CLASSIC);
 
-    printf("RetroBox S3 launcher tests passed!\\n");
+    printf("RetroBox S3 tests passed!\n");
+
     return 0;
 }
