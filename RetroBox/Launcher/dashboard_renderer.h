@@ -1,13 +1,13 @@
 
-
 #pragma once
 
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "screen_draw.h"
 #include "text_renderer.h"
 #include "dashboard.h"
-#include "theme_manager.h"
+#include "dashboard_layout.h"
 
 struct DashboardRendererState {
     bool initialized;
@@ -16,9 +16,7 @@ struct DashboardRendererState {
 };
 
 static DashboardRendererState rbDashboardRenderer = {
-    false,
-    0,
-    0
+    false, 0, 0
 };
 
 inline void dashboardRendererInit() {
@@ -29,20 +27,118 @@ inline void dashboardRendererInit() {
 
 inline void dashboardRendererDraw() {
     if (!rbDashboardRenderer.initialized ||
+        !screenDrawReady() ||
         !textRendererReady()) {
         return;
     }
 
+    screenDrawSetColors(RB_COLOR_BG, RB_COLOR_WHITE);
     screenDrawClear();
 
-    textRendererDraw(dashboardGetTitle());
+    // Header
+    screenDrawFillRect(
+        0, 0, RB_SCREEN_WIDTH, RB_HEADER_HEIGHT,
+        RB_COLOR_PANEL
+    );
+
+    screenDrawFillRect(
+        0, RB_HEADER_HEIGHT - 3,
+        RB_SCREEN_WIDTH, 3,
+        RB_COLOR_CYAN
+    );
+
+    textRendererDraw("RETROBOX S3");
+
+    // Sidebar
+    screenDrawFillRect(
+        0, RB_HEADER_HEIGHT,
+        RB_SIDEBAR_WIDTH,
+        RB_SCREEN_HEIGHT - RB_HEADER_HEIGHT,
+        RB_COLOR_DARK
+    );
+
+    screenDrawFillRect(
+        RB_SIDEBAR_WIDTH - 3,
+        RB_HEADER_HEIGHT,
+        3,
+        RB_SCREEN_HEIGHT - RB_HEADER_HEIGHT,
+        RB_COLOR_PURPLE
+    );
+
+    // Sidebar menu indicators
+    for (int i = 0; i < RB_SIDEBAR_ITEM_COUNT; i++) {
+        int y = 58 + i * 25;
+
+        if (i == dashboardGetSelection()) {
+            screenDrawFillRect(
+                5, y - 3,
+                RB_SIDEBAR_WIDTH - 13, 21,
+                RB_COLOR_SELECTED
+            );
+
+            screenDrawRect(
+                5, y - 3,
+                RB_SIDEBAR_WIDTH - 13, 21,
+                RB_COLOR_CYAN
+            );
+        }
+
+        textRendererDraw(RB_SIDEBAR_ITEMS[i]);
+    }
+
+    // Main dashboard cards
+    for (int i = 0; i < RB_DASHBOARD_CARD_COUNT; i++) {
+        const DashboardCard& card = RB_DASHBOARD_CARDS[i];
+
+        screenDrawFillRect(
+            card.x,
+            card.y,
+            RB_CARD_WIDTH,
+            RB_CARD_HEIGHT,
+            RB_COLOR_PANEL
+        );
+
+        screenDrawFillRect(
+            card.x,
+            card.y,
+            6,
+            RB_CARD_HEIGHT,
+            card.color
+        );
+
+        screenDrawRect(
+            card.x,
+            card.y,
+            RB_CARD_WIDTH,
+            RB_CARD_HEIGHT,
+            card.color
+        );
+
+        textRendererDraw(card.title);
+        textRendererDraw(card.subtitle);
+    }
+
+    // Bottom status panel
+    screenDrawFillRect(
+        RB_CONTENT_X,
+        270,
+        300,
+        35,
+        RB_COLOR_PANEL
+    );
+
+    screenDrawRect(
+        RB_CONTENT_X,
+        270,
+        300,
+        35,
+        RB_COLOR_PURPLE
+    );
+
+    textRendererDraw("SELECT A GAME");
 
     rbDashboardRenderer.selectedItem =
         dashboardGetSelection();
-
-    for (int i = 0; i < dashboardGetMenuCount(); i++) {
-        textRendererDraw(dashboardGetMenuTitle(i));
-    }
 
     rbDashboardRenderer.renderCount++;
 }
