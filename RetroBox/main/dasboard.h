@@ -2,19 +2,17 @@
 #ifndef RETROBOX_DASHBOARD_H
 #define RETROBOX_DASHBOARD_H
 
-#include <stdbool.h>
+#include <stdint.h>
+#include "esp_lcd_panel_ops.h"
 
-typedef enum {
-    DASH_HOME,
-    DASH_GAMES,
-    DASH_SYSTEMS,
-    DASH_FAVORITES,
-    DASH_SETTINGS,
-    DASH_SEARCH
-} dashboard_page_t;
+#define DASHBOARD_WIDTH 480
+#define DASHBOARD_HEIGHT 320
 
-void dashboard_init(void);
-void dashboard_show(dashboard_page_t page);
-void dashboard_update(void);
+void dashboard_init(
+    esp_lcd_panel_handle_t panel,
+    uint16_t *framebuffer
+);
+
+void dashboard_show(void);
 
 #endif
