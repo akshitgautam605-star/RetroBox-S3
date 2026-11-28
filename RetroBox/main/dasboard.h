@@ -7,12 +7,14 @@
 
 #define DASHBOARD_WIDTH 480
 #define DASHBOARD_HEIGHT 320
+#define DASHBOARD_ITEMS 6
 
 void dashboard_init(
     esp_lcd_panel_handle_t panel,
     uint16_t *framebuffer
 );
 
+void dashboard_set_selection(int selection);
 void dashboard_show(void);
 
 #endif
