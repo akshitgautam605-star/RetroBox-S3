@@ -47,7 +47,10 @@ inline void dashboardRendererDraw() {
         RB_COLOR_CYAN
     );
 
-    textRendererDraw("RETROBOX S3");
+    textRendererDrawAt(
+        "RETROBOX S3", 16, 13,
+        RB_COLOR_CYAN, 3
+    );
 
     // Sidebar
     screenDrawFillRect(
@@ -65,7 +68,7 @@ inline void dashboardRendererDraw() {
         RB_COLOR_PURPLE
     );
 
-    // Sidebar menu indicators
+    // Sidebar labels
     for (int i = 0; i < RB_SIDEBAR_ITEM_COUNT; i++) {
         int y = 58 + i * 25;
 
@@ -83,7 +86,11 @@ inline void dashboardRendererDraw() {
             );
         }
 
-        textRendererDraw(RB_SIDEBAR_ITEMS[i]);
+        textRendererDrawAt(
+            RB_SIDEBAR_ITEMS[i],
+            12, y,
+            RB_COLOR_WHITE, 1
+        );
     }
 
     // Main dashboard cards
@@ -91,51 +98,57 @@ inline void dashboardRendererDraw() {
         const DashboardCard& card = RB_DASHBOARD_CARDS[i];
 
         screenDrawFillRect(
-            card.x,
-            card.y,
-            RB_CARD_WIDTH,
-            RB_CARD_HEIGHT,
+            card.x, card.y,
+            RB_CARD_WIDTH, RB_CARD_HEIGHT,
             RB_COLOR_PANEL
         );
 
         screenDrawFillRect(
-            card.x,
-            card.y,
-            6,
-            RB_CARD_HEIGHT,
+            card.x, card.y,
+            6, RB_CARD_HEIGHT,
             card.color
         );
 
         screenDrawRect(
-            card.x,
-            card.y,
-            RB_CARD_WIDTH,
-            RB_CARD_HEIGHT,
+            card.x, card.y,
+            RB_CARD_WIDTH, RB_CARD_HEIGHT,
             card.color
         );
 
-        textRendererDraw(card.title);
-        textRendererDraw(card.subtitle);
+        textRendererDrawAt(
+            card.title,
+            card.x + 13,
+            card.y + 22,
+            RB_COLOR_WHITE, 1
+        );
+
+        textRendererDrawAt(
+            card.subtitle,
+            card.x + 13,
+            card.y + 43,
+            RB_COLOR_GRAY, 1
+        );
     }
 
     // Bottom status panel
     screenDrawFillRect(
-        RB_CONTENT_X,
-        270,
-        300,
-        35,
+        RB_CONTENT_X, 270,
+        300, 35,
         RB_COLOR_PANEL
     );
 
     screenDrawRect(
-        RB_CONTENT_X,
-        270,
-        300,
-        35,
+        RB_CONTENT_X, 270,
+        300, 35,
         RB_COLOR_PURPLE
     );
 
-    textRendererDraw("SELECT A GAME");
+    textRendererDrawAt(
+        "SELECT A GAME",
+        RB_CONTENT_X + 12,
+        283,
+        RB_COLOR_CYAN, 1
+    );
 
     rbDashboardRenderer.selectedItem =
         dashboardGetSelection();
