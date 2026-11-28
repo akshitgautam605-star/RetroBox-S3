@@ -11,27 +11,37 @@ jobs:
     runs-on: ubuntu-latest
 
     container:
-      image: espressif/idf:v5.3.2
+      image: espressif/idf:v4.4.8
 
     steps:
       - name: Checkout RetroBox repository
         uses: actions/checkout@v4
 
-      - name: Get Retro-Go source
+      - name: Clone Retro-Go
         run: |
           git clone --depth 1 https://github.com/ducalex/retro-go.git retro-go
 
-      - name: Build ESP32-S3 test firmware
+      - name: Activate ESP-IDF
         working-directory: retro-go
+        shell: bash
         run: |
+          . /opt/esp/idf/export.sh
+          idf.py --version
+
+      - name: Build firmware image
+        working-directory: retro-go
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
           python rg_tool.py build-img launcher --target esp32-s3-devkit
 
-      - name: Upload firmware
+      - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: RetroBox-S3-build
+          name: RetroBox-S3-firmware
           path: |
-            retro-go/build/**/*.img
-            retro-go/build/**/*.bin
+            retro-go/*.img
+            retro-go/launcher/build/*.bin
+            retro-go/launcher/build/*.elf
           if-no-files-found: warn
