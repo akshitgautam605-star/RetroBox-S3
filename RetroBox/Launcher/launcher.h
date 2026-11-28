@@ -4,9 +4,6 @@
 
 #pragma once
 
-// Core launcher
-#include "launcher.cpp"
-
 // UI and menu
 #include "ui_layout.h"
 #include "menu_data.h"
@@ -31,6 +28,10 @@
 
 // Navigation
 #include "navigation.h"
+
+// Launcher foundation functions
+void launcherInit();
+void launcherHome();
 
 // Initialize launcher modules
 inline void retroBoxInit() {
