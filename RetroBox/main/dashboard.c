@@ -1,15 +1,12 @@
 
-
 #include "dashboard.h"
-
-#include <stddef.h>
-#include <string.h>
 
 #define W 480
 #define H 320
 
 static esp_lcd_panel_handle_t display;
 static uint16_t *screen;
+static int selected_item = 0;
 
 static void pixel(int x, int y, uint16_t color)
 {
@@ -26,6 +23,15 @@ static void rectangle(int x, int y, int w, int h,
             pixel(px, py, color);
         }
     }
+}
+
+static void border(int x, int y, int w, int h,
+                   uint16_t color)
+{
+    rectangle(x, y, w, 3, color);
+    rectangle(x, y + h - 3, w, 3, color);
+    rectangle(x, y, 3, h, color);
+    rectangle(x + w - 3, y, 3, h, color);
 }
 
 static void glyph(int x, int y, char c, uint16_t color)
@@ -72,8 +78,11 @@ static void glyph(int x, int y, char c, uint16_t color)
 
     int index = 0;
 
-    if (c >= 'A' && c <= 'Z') index = c - 'A' + 1;
-    else if (c >= '0' && c <= '9') index = c - '0' + 27;
+    if (c >= 'A' && c <= 'Z') {
+        index = c - 'A' + 1;
+    } else if (c >= '0' && c <= '9') {
+        index = c - '0' + 27;
+    }
 
     for (int col = 0; col < 5; col++) {
         for (int row = 0; row < 7; row++) {
@@ -95,12 +104,16 @@ static void text(int x, int y, const char *value,
 }
 
 static void draw_card(int x, int y, const char *label,
-                      uint16_t color)
+                      uint16_t color, int item)
 {
     rectangle(x, y, 135, 82, 0x2104);
     rectangle(x + 4, y + 4, 127, 74, color);
     rectangle(x + 4, y + 55, 127, 23, 0x1082);
     text(x + 12, y + 63, label, 0xFFFF);
+
+    if (selected_item == item) {
+        border(x, y, 135, 82, 0xFFE0);
+    }
 }
 
 void dashboard_init(esp_lcd_panel_handle_t panel,
@@ -108,41 +121,47 @@ void dashboard_init(esp_lcd_panel_handle_t panel,
 {
     display = panel;
     screen = framebuffer;
+    selected_item = 0;
+}
+
+void dashboard_set_selection(int selection)
+{
+    if (selection < 0 || selection >= DASHBOARD_ITEMS) {
+        return;
+    }
+
+    selected_item = selection;
+    dashboard_show();
 }
 
 void dashboard_show(void)
 {
-    if (display == NULL || screen == NULL) return;
+    if (display == NULL || screen == NULL) {
+        return;
+    }
 
     rectangle(0, 0, W, H, 0x0841);
 
-    // Header
     rectangle(0, 0, W, 48, 0x18E3);
     text(16, 12, "RETROBOX", 0xFFFF);
     text(360, 12, "GAME CONSOLE", 0xFFE0);
 
-    // Welcome area
     text(18, 62, "YOUR GAME LIBRARY", 0xFFFF);
     text(18, 76, "SELECT A CATEGORY", 0x07FF);
 
-    // Main dashboard cards
-    draw_card(15, 105, "GAMES", 0x03EF);
-    draw_card(172, 105, "SYSTEMS", 0x401F);
-    draw_card(329, 105, "SEARCH", 0xFD20);
+    draw_card(15, 105, "GAMES", 0x03EF, 0);
+    draw_card(172, 105, "SYSTEMS", 0x401F, 1);
+    draw_card(329, 105, "SEARCH", 0xFD20, 2);
 
-    draw_card(15, 205, "FAVORITES", 0xF800);
-    draw_card(172, 205, "SETTINGS", 0x001F);
-    draw_card(329, 205, "SAVES", 0x07E0);
+    draw_card(15, 205, "FAVORITES", 0xF800, 3);
+    draw_card(172, 205, "SETTINGS", 0x001F, 4);
+    draw_card(329, 205, "SAVES", 0x07E0, 5);
 
-    // Footer
     rectangle(0, 300, W, 20, 0x18E3);
     text(12, 306, "RETROBOX S3", 0xFFFF);
     text(350, 306, "READY", 0x07E0);
 
     esp_lcd_panel_draw_bitmap(
-        display,
-        0, 0,
-        W, H,
-        screen
+        display, 0, 0, W, H, screen
     );
 }
