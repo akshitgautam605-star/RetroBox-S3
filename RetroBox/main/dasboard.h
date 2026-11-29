@@ -1,4 +1,3 @@
-
 #ifndef RETROBOX_DASHBOARD_H
 #define RETROBOX_DASHBOARD_H
 
@@ -16,5 +15,8 @@ void dashboard_init(
 
 void dashboard_set_selection(int selection);
 void dashboard_show(void);
+void dashboard_open_selected(void);
+void dashboard_go_back(void);
+void dashboard_page_move(int direction);
 
 #endif
