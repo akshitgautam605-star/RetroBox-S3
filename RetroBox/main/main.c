@@ -1,3 +1,4 @@
+
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -60,6 +61,9 @@ static adc_oneshot_unit_handle_t adc_handle = NULL;
 static uint8_t button_state = 0xFF;
 static int selected_index = 0;
 static bool page_open = false;
+
+/* Game list selection: 0=Space Defender, 1=Snake */
+static int selected_game_index = 0;
 
 static const char *button_names[8] = {
     "A", "B", "X", "Y",
@@ -342,6 +346,29 @@ static void move_dashboard(int axis, int direction)
     }
 }
 
+// GAME LIST NAVIGATION
+static void move_game_list(int direction)
+{
+    if (!page_open || selected_index != 0) {
+        return;
+    }
+
+    selected_game_index += direction;
+
+    if (selected_game_index < 0) {
+        selected_game_index = 0;
+    }
+
+    if (selected_game_index > 3) {
+        selected_game_index = 3;
+    }
+
+    dashboard_page_move(direction);
+
+    ESP_LOGI(TAG, "Game selection: %d", selected_game_index);
+}
+
+// JOYSTICK UPDATE
 static void joystick_update(void)
 {
     adc_channel_t channels[4] = {
@@ -366,10 +393,15 @@ static void joystick_update(void)
 
         if (direction != previous_direction[i]) {
             if (direction != 0) {
-                if (i == 0) {
-                    move_dashboard(0, direction);
-                } else if (i == 1) {
-                    move_dashboard(1, direction);
+                if (!page_open) {
+                    if (i == 0) {
+                        move_dashboard(0, direction);
+                    } else if (i == 1) {
+                        move_dashboard(1, direction);
+                    }
+                } else if (selected_index == 0 && i == 1) {
+                    // Games list uses joystick up/down
+                    move_game_list(direction);
                 }
             }
 
@@ -387,28 +419,39 @@ static void handle_button_press(int button)
             dashboard_open_selected();
             page_open = true;
 
+            if (selected_index == 0) {
+                selected_game_index = 0;
+            }
+
             ESP_LOGI(
                 TAG, "Opened page: %s",
                 section_names[selected_index]
             );
         } else if (selected_index == 0) {
-            // A on Games page launches Snake
-            ESP_LOGI(TAG, "Starting Snake");
+            if (selected_game_index == 1) {
+                // Snake selected: launch game
+                ESP_LOGI(TAG, "Starting Snake");
 
-            snake_game_run(
-                panel,
-                framebuffer,
-                adc_handle,
-                LEFT_X_CHANNEL,
-                LEFT_Y_CHANNEL,
-                joystick_center[0],
-                joystick_center[1],
-                pcf_device
-            );
+                snake_game_run(
+                    panel,
+                    framebuffer,
+                    adc_handle,
+                    LEFT_X_CHANNEL,
+                    LEFT_Y_CHANNEL,
+                    joystick_center[0],
+                    joystick_center[1],
+                    pcf_device
+                );
 
-            dashboard_show();
+                dashboard_show();
 
-            ESP_LOGI(TAG, "Snake exited");
+                ESP_LOGI(TAG, "Snake exited");
+            } else {
+                ESP_LOGI(
+                    TAG,
+                    "This game is not playable yet"
+                );
+            }
         }
 
     } else if (button == 1) {
