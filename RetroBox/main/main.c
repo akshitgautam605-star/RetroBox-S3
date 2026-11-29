@@ -726,87 +726,84 @@ static void retrobox_sd_init(void)
    APPLICATION ENTRY
 ========================================================= */
 
-void app_main(void)
-{
-    ESP_LOGI(TAG, "Starting RetroBox OS 4.0");
+/* =========================================================
+   TEMPORARY DISPLAY-ONLY DIAGNOSTIC FIRMWARE
+   This branch is isolated from main; normal console firmware
+   on main remains unchanged.
+========================================================= */
 
-    ESP_LOGI(
-        TAG,
-        "Available PSRAM: %u bytes",
-        (unsigned int)heap_caps_get_free_size(
-            MALLOC_CAP_SPIRAM
+static void display_test_fill(uint16_t color)
+{
+    if (framebuffer == NULL) return;
+
+    for (int i = 0; i < TFT_WIDTH * TFT_HEIGHT; i++) {
+        framebuffer[i] = color;
+    }
+
+    ESP_ERROR_CHECK(
+        esp_lcd_panel_draw_bitmap(
+            panel, 0, 0, TFT_WIDTH, TFT_HEIGHT, framebuffer
         )
     );
+}
 
-    /* Initialize display */
+static void display_test_bands(void)
+{
+    if (framebuffer == NULL) return;
+
+    for (int y = 0; y < TFT_HEIGHT; y++) {
+        uint16_t color;
+        if (y < 64) color = 0xF800;       /* Red */
+        else if (y < 128) color = 0x07E0; /* Green */
+        else if (y < 192) color = 0x001F; /* Blue */
+        else if (y < 256) color = 0xFFFF; /* White */
+        else color = 0x0000;              /* Black */
+
+        for (int x = 0; x < TFT_WIDTH; x++) {
+            framebuffer[y * TFT_WIDTH + x] = color;
+        }
+    }
+
+    ESP_ERROR_CHECK(
+        esp_lcd_panel_draw_bitmap(
+            panel, 0, 0, TFT_WIDTH, TFT_HEIGHT, framebuffer
+        )
+    );
+}
+
+void app_main(void)
+{
+    ESP_LOGI(TAG, "Starting ILI9488 display-only diagnostic");
+
     display_init();
 
-    /* Allocate framebuffer */
-    framebuffer_init();
+    framebuffer = heap_caps_malloc(
+        TFT_WIDTH * TFT_HEIGHT * sizeof(uint16_t),
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+    );
 
     if (framebuffer == NULL) {
-        ESP_LOGE(
-            TAG,
-            "Framebuffer unavailable. Startup stopped."
-        );
-
-        return;
+        ESP_LOGE(TAG, "PSRAM framebuffer allocation failed");
+        while (1) vTaskDelay(pdMS_TO_TICKS(1000));
     }
 
-    /* Initialize dashboard */
-    dashboard_init(panel, framebuffer);
-    dashboard_show();
+    ESP_LOGI(TAG, "Showing color bands: red/green/blue/white/black");
+    display_test_bands();
+    vTaskDelay(pdMS_TO_TICKS(4000));
 
-    ESP_LOGI(TAG, "Dashboard initialized");
-
-    /* Initialize buttons */
-    if (pcf8574_init() == ESP_OK) {
-        ESP_LOGI(TAG, "PCF8574 ready");
-    } else {
-        ESP_LOGW(TAG, "PCF8574 initialization failed");
-    }
-
-    /* Initialize joysticks */
-    ESP_ERROR_CHECK(joystick_init());
-
-    /* Initialize SD card without stopping startup */
-    retrobox_sd_init();
-
-    /* Initial system information */
-    update_system_information();
-
-    ESP_LOGI(TAG, "Audio integration deferred");
-    ESP_LOGI(TAG, "Touch integration deferred");
-
-    ESP_LOGI(TAG, "RetroBox controller ready");
-
-    int64_t last_info_update = 0;
-
-    /* =====================================================
-       MAIN CONTROL LOOP
-    ===================================================== */
+    const uint16_t test_colors[] = {
+        0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000, 0xFFE0, 0xF81F, 0x07FF
+    };
+    const char *test_names[] = {
+        "RED", "GREEN", "BLUE", "WHITE", "BLACK", "YELLOW", "MAGENTA", "CYAN"
+    };
+    const size_t test_count = sizeof(test_colors) / sizeof(test_colors[0]);
 
     while (1) {
-
-        /* Read and debounce buttons */
-        if (pcf8574_read_buttons()) {
-            update_button_debounce();
-            process_button_events();
+        for (size_t i = 0; i < test_count; i++) {
+            ESP_LOGI(TAG, "Display color test: %s", test_names[i]);
+            display_test_fill(test_colors[i]);
+            vTaskDelay(pdMS_TO_TICKS(2500));
         }
-
-        /* Read joystick inputs */
-        joystick_update();
-
-        /* Update system information every second */
-        int64_t now = esp_timer_get_time();
-
-        if (now - last_info_update >= 1000000) {
-            update_system_information();
-            last_info_update = now;
-        }
-
-        vTaskDelay(
-            pdMS_TO_TICKS(CONTROL_DELAY_MS)
-        );
     }
 }
