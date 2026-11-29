@@ -23,6 +23,7 @@
 
 #include "dashboard.h"
 #include "snake_game.h"
+#include "sd_manager.h"
 
 /* =========================================================
    HARDWARE CONFIGURATION
@@ -509,11 +510,6 @@ static void process_direction(int axis, int direction)
         return;
     }
 
-    /*
-     * Left joystick controls the menu.
-     * Right joystick remains reserved for future games.
-     */
-
     if (axis == 0) {
         if (selected_index == 2) {
             move_page(direction);
@@ -703,6 +699,30 @@ static void process_button_events(void)
 }
 
 /* =========================================================
+   SD CARD INITIALIZATION
+========================================================= */
+
+static void retrobox_sd_init(void)
+{
+    ESP_LOGI(TAG, "Starting SD card manager");
+
+    esp_err_t result = sd_manager_init();
+
+    if (result == ESP_OK) {
+        ESP_LOGI(
+            TAG,
+            "SD card ready: %lu MB",
+            (unsigned long)sd_manager_get_size_mb()
+        );
+    } else {
+        ESP_LOGW(
+            TAG,
+            "No SD card available. Continuing without SD."
+        );
+    }
+}
+
+/* =========================================================
    APPLICATION ENTRY
 ========================================================= */
 
@@ -749,10 +769,12 @@ void app_main(void)
     /* Initialize joysticks */
     ESP_ERROR_CHECK(joystick_init());
 
+    /* Initialize SD card without stopping startup */
+    retrobox_sd_init();
+
     /* Initial system information */
     update_system_information();
 
-    ESP_LOGI(TAG, "SD card integration deferred");
     ESP_LOGI(TAG, "Audio integration deferred");
     ESP_LOGI(TAG, "Touch integration deferred");
 
