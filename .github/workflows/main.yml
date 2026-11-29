@@ -1,4 +1,3 @@
-
 name: RetroBox S3 Firmware Build
 
 on:
@@ -10,11 +9,9 @@ on:
 jobs:
   launcher-test:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Compile launcher tests
         run: |
           g++ -std=c++11 -Wall -Wextra \
@@ -22,34 +19,34 @@ jobs:
             RetroBox/Launcher/test_main.cpp \
             RetroBox/Launcher/launcher.cpp \
             -o retrobox_test
-
       - name: Run launcher tests
         run: ./retrobox_test
 
   firmware-build:
     runs-on: ubuntu-latest
-
     container:
       image: espressif/idf:release-v5.3
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Configure ESP32-S3
         working-directory: RetroBox
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3
-
       - name: Build RetroBox firmware
         working-directory: RetroBox
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
           idf.py build
-
+      - name: Create complete flash image
+        working-directory: RetroBox
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          idf.py merge-bin -o build/RetroBox_S3_merged.bin
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         if: always()
