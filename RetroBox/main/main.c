@@ -48,7 +48,10 @@
 #define JOYSTICK_DEADZONE 600
 #define CENTER_SAMPLES 32
 
-static const char *TAG = "RETROBOX";
+#define CONTROL_DELAY_MS 20
+#define DEBOUNCE_SAMPLES 2
+
+static const char *TAG = "RETROBOX_OS31";
 
 static esp_lcd_panel_handle_t panel = NULL;
 static esp_lcd_panel_io_handle_t panel_io = NULL;
@@ -60,6 +63,7 @@ static i2c_master_dev_handle_t pcf_device = NULL;
 static adc_oneshot_unit_handle_t adc_handle = NULL;
 
 static uint8_t button_state = 0xFF;
+
 static int selected_index = 0;
 static bool page_open = false;
 
@@ -83,9 +87,21 @@ static int previous_direction[4] = {
     0, 0, 0, 0
 };
 
-/* -------------------------------------------------- */
-/* DISPLAY                                            */
-/* -------------------------------------------------- */
+static int direction_candidate[4] = {
+    0, 0, 0, 0
+};
+
+static int direction_counter[4] = {
+    0, 0, 0, 0
+};
+
+static uint8_t stable_buttons = 0xFF;
+static uint8_t button_candidate = 0xFF;
+static int button_counter = 0;
+
+/* =========================================================
+   DISPLAY
+========================================================= */
 
 static void display_init(void)
 {
@@ -143,12 +159,12 @@ static void display_init(void)
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 
-    ESP_LOGI(TAG, "ILI9488 initialized");
+    ESP_LOGI(TAG, "ILI9488 display ready");
 }
 
-/* -------------------------------------------------- */
-/* FRAMEBUFFER                                        */
-/* -------------------------------------------------- */
+/* =========================================================
+   FRAMEBUFFER
+========================================================= */
 
 static void draw_test_screen(void)
 {
@@ -158,27 +174,27 @@ static void draw_test_screen(void)
     );
 
     if (framebuffer == NULL) {
-        ESP_LOGE(TAG, "PSRAM allocation failed");
+        ESP_LOGE(TAG, "Framebuffer allocation failed");
         return;
     }
 
     for (int y = 0; y < TFT_HEIGHT; y++) {
         uint16_t color;
 
-        if (y < 64) color = 0xF800;
+        if (y < 64)       color = 0xF800;
         else if (y < 128) color = 0x07E0;
         else if (y < 192) color = 0x001F;
         else if (y < 256) color = 0xFFFF;
-        else color = 0x0000;
+        else               color = 0x0000;
 
-        for (int x = 0; x < TFT_WIDTH; x++) {
+        for (int x = 0; x < TFT_WIDTH; x++)
             framebuffer[y * TFT_WIDTH + x] = color;
-        }
     }
 
     ESP_ERROR_CHECK(
         esp_lcd_panel_draw_bitmap(
-            panel, 0, 0,
+            panel,
+            0, 0,
             TFT_WIDTH, TFT_HEIGHT,
             framebuffer
         )
@@ -187,9 +203,9 @@ static void draw_test_screen(void)
     ESP_LOGI(TAG, "Framebuffer ready");
 }
 
-/* -------------------------------------------------- */
-/* PCF8574                                            */
-/* -------------------------------------------------- */
+/* =========================================================
+   PCF8574 BUTTON CONTROLLER
+========================================================= */
 
 static esp_err_t pcf8574_init(void)
 {
@@ -203,10 +219,12 @@ static esp_err_t pcf8574_init(void)
     };
 
     esp_err_t err = i2c_new_master_bus(
-        &bus_config, &i2c_bus
+        &bus_config,
+        &i2c_bus
     );
 
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK)
+        return err;
 
     i2c_device_config_t device_config = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -215,27 +233,37 @@ static esp_err_t pcf8574_init(void)
     };
 
     err = i2c_master_bus_add_device(
-        i2c_bus, &device_config, &pcf_device
+        i2c_bus,
+        &device_config,
+        &pcf_device
     );
 
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK)
+        return err;
 
     uint8_t release_pins = 0xFF;
 
     return i2c_master_transmit(
-        pcf_device, &release_pins, 1, 100
+        pcf_device,
+        &release_pins,
+        1,
+        100
     );
 }
 
 static bool pcf8574_read_buttons(void)
 {
-    if (pcf_device == NULL) return false;
+    if (pcf_device == NULL)
+        return false;
 
     uint8_t value = 0xFF;
 
     if (i2c_master_receive(
-        pcf_device, &value, 1, 100
-    ) != ESP_OK) {
+            pcf_device,
+            &value,
+            1,
+            100
+        ) != ESP_OK) {
         return false;
     }
 
@@ -245,14 +273,30 @@ static bool pcf8574_read_buttons(void)
 
 static bool button_pressed(uint8_t button)
 {
-    if (button > 7) return false;
+    if (button > 7)
+        return false;
 
-    return (button_state & (1U << button)) == 0;
+    return (stable_buttons & (1U << button)) == 0;
 }
 
-/* -------------------------------------------------- */
-/* JOYSTICKS                                          */
-/* -------------------------------------------------- */
+/* Debounce all buttons before accepting a new state. */
+static void update_button_debounce(void)
+{
+    if (button_state == button_candidate) {
+        if (button_counter < DEBOUNCE_SAMPLES)
+            button_counter++;
+    } else {
+        button_candidate = button_state;
+        button_counter = 1;
+    }
+
+    if (button_counter >= DEBOUNCE_SAMPLES)
+        stable_buttons = button_candidate;
+}
+
+/* =========================================================
+   JOYSTICK SETUP / CALIBRATION
+========================================================= */
 
 static esp_err_t joystick_init(void)
 {
@@ -262,7 +306,10 @@ static esp_err_t joystick_init(void)
     };
 
     ESP_ERROR_CHECK(
-        adc_oneshot_new_unit(&unit_config, &adc_handle)
+        adc_oneshot_new_unit(
+            &unit_config,
+            &adc_handle
+        )
     );
 
     adc_channel_t channels[4] = {
@@ -289,7 +336,12 @@ static esp_err_t joystick_init(void)
 
     int total[4] = {0, 0, 0, 0};
 
-    for (int sample = 0; sample < CENTER_SAMPLES; sample++) {
+    ESP_LOGI(TAG, "Keep joysticks centered for calibration");
+
+    for (int sample = 0;
+         sample < CENTER_SAMPLES;
+         sample++) {
+
         for (int i = 0; i < 4; i++) {
             int raw = 0;
 
@@ -307,11 +359,20 @@ static esp_err_t joystick_init(void)
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 4; i++)
         joystick_center[i] = total[i] / CENTER_SAMPLES;
-    }
 
-    ESP_LOGI(TAG, "Joysticks calibrated");
+    ESP_LOGI(TAG, "Joystick calibration complete");
+
+    ESP_LOGI(
+        TAG,
+        "Centers: LX=%d LY=%d RX=%d RY=%d",
+        joystick_center[0],
+        joystick_center[1],
+        joystick_center[2],
+        joystick_center[3]
+    );
+
     return ESP_OK;
 }
 
@@ -319,19 +380,23 @@ static int joystick_direction(int value, int center)
 {
     int difference = value - center;
 
-    if (difference < -JOYSTICK_DEADZONE) return -1;
-    if (difference > JOYSTICK_DEADZONE) return 1;
+    if (difference < -JOYSTICK_DEADZONE)
+        return -1;
+
+    if (difference > JOYSTICK_DEADZONE)
+        return 1;
 
     return 0;
 }
 
-/* -------------------------------------------------- */
-/* HOME DASHBOARD NAVIGATION                          */
-/* -------------------------------------------------- */
+/* =========================================================
+   HOME NAVIGATION
+========================================================= */
 
 static void move_dashboard(int axis, int direction)
 {
-    if (page_open) return;
+    if (page_open)
+        return;
 
     int row = selected_index / 3;
     int column = selected_index % 3;
@@ -357,31 +422,54 @@ static void move_dashboard(int axis, int direction)
 
         ESP_LOGI(
             TAG,
-            "Selected: %s",
+            "Home selection: %s",
             section_names[selected_index]
         );
     }
 }
 
-/* -------------------------------------------------- */
-/* PAGE NAVIGATION                                     */
-/* -------------------------------------------------- */
+/* =========================================================
+   PAGE NAVIGATION
+========================================================= */
 
 static void move_page(int direction)
 {
-    if (!page_open) return;
+    if (!page_open)
+        return;
 
     dashboard_page_move(direction);
 
-    if (selected_index == 0) {
-        selected_game_index =
-            dashboard_page_get_selection();
-    }
+    if (selected_index == 0)
+        selected_game_index = dashboard_page_get_selection();
 }
 
-/* -------------------------------------------------- */
-/* JOYSTICK UPDATE                                    */
-/* -------------------------------------------------- */
+/* =========================================================
+   JOYSTICK INPUT PROCESSING
+========================================================= */
+
+static void process_direction(int axis, int direction)
+{
+    if (direction == 0)
+        return;
+
+    if (!page_open) {
+        if (axis == 0)
+            move_dashboard(0, direction);
+        else if (axis == 1)
+            move_dashboard(1, direction);
+
+        return;
+    }
+
+    /* Left stick only controls menus. Right stick is reserved. */
+    if (axis == 0) {
+        /* Horizontal movement on the search keyboard. */
+        if (selected_index == 2)
+            move_page(direction);
+    } else if (axis == 1) {
+        move_page(direction);
+    }
+}
 
 static void joystick_update(void)
 {
@@ -396,59 +484,56 @@ static void joystick_update(void)
         int raw = 0;
 
         if (adc_oneshot_read(
-            adc_handle, channels[i], &raw
-        ) != ESP_OK) {
+                adc_handle,
+                channels[i],
+                &raw
+            ) != ESP_OK) {
             continue;
         }
 
         int direction = joystick_direction(
-            raw, joystick_center[i]
+            raw,
+            joystick_center[i]
         );
 
+        /* Stable direction filtering. */
+        if (direction != direction_candidate[i]) {
+            direction_candidate[i] = direction;
+            direction_counter[i] = 1;
+        } else if (direction_counter[i] < DEBOUNCE_SAMPLES) {
+            direction_counter[i]++;
+        }
+
+        if (direction_counter[i] < DEBOUNCE_SAMPLES)
+            continue;
+
         if (direction != previous_direction[i]) {
-            if (direction != 0) {
-                if (!page_open) {
-                    if (i == 0) {
-                        move_dashboard(0, direction);
-                    } else if (i == 1) {
-                        move_dashboard(1, direction);
-                    }
-                } else {
-                    /* Left joystick controls page selection. */
-                    if (i == 1) {
-                        move_page(direction);
-                    } else if (i == 0 &&
-                               selected_index == 2) {
-                        /* Search alphabet: horizontal navigation */
-                        move_page(direction);
-                    }
-                }
-            }
+            if (direction != 0)
+                process_direction(i, direction);
 
             previous_direction[i] = direction;
         }
     }
 }
 
-/* -------------------------------------------------- */
-/* BUTTON ACTIONS                                      */
-/* -------------------------------------------------- */
+/* =========================================================
+   BUTTON ACTIONS
+========================================================= */
 
 static void handle_button_press(int button)
 {
     if (button == 0) {
-        /* A BUTTON */
+        /* A */
         if (!page_open) {
             dashboard_open_selected();
             page_open = true;
 
-            if (selected_index == 0) {
+            if (selected_index == 0)
                 selected_game_index = 0;
-            }
 
             ESP_LOGI(
                 TAG,
-                "Opened page: %s",
+                "Opened %s",
                 section_names[selected_index]
             );
         } else if (selected_index == 0) {
@@ -456,7 +541,7 @@ static void handle_button_press(int button)
                 dashboard_page_get_selection();
 
             if (selected_game_index == 1) {
-                ESP_LOGI(TAG, "Starting Snake");
+                ESP_LOGI(TAG, "Launching Snake");
 
                 snake_game_run(
                     panel,
@@ -470,12 +555,14 @@ static void handle_button_press(int button)
                 );
 
                 dashboard_show();
+
                 ESP_LOGI(TAG, "Snake exited");
             } else {
                 dashboard_page_action();
+
                 ESP_LOGI(
                     TAG,
-                    "Selected game is not playable yet"
+                    "Game not implemented yet"
                 );
             }
         } else {
@@ -483,32 +570,35 @@ static void handle_button_press(int button)
         }
 
     } else if (button == 1) {
-        /* B BUTTON */
+        /* B */
         if (page_open) {
             dashboard_go_back();
 
             page_open = !dashboard_is_home();
 
             if (!page_open) {
-                ESP_LOGI(TAG, "Returned to dashboard");
-            } else {
-                ESP_LOGI(TAG, "Returned to previous menu");
+                selected_index = 0;
+                dashboard_set_selection(0);
+                ESP_LOGI(TAG, "Back to home");
             }
         } else {
             selected_index = 0;
-            dashboard_set_selection(selected_index);
-
-            ESP_LOGI(TAG, "Selection reset to GAMES");
+            dashboard_set_selection(0);
+            ESP_LOGI(TAG, "Home selection reset");
         }
 
     } else if (button >= 2 && button < 8) {
-        ESP_LOGI(TAG, "%s pressed", button_names[button]);
+        ESP_LOGI(
+            TAG,
+            "Button %s pressed",
+            button_names[button]
+        );
     }
 }
 
-/* -------------------------------------------------- */
-/* SYSTEM INFORMATION UPDATE                           */
-/* -------------------------------------------------- */
+/* =========================================================
+   SYSTEM INFO
+========================================================= */
 
 static void update_system_information(void)
 {
@@ -531,17 +621,17 @@ static void update_system_information(void)
     );
 }
 
-/* -------------------------------------------------- */
-/* MAIN                                                */
-/* -------------------------------------------------- */
+/* =========================================================
+   MAIN
+========================================================= */
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Starting RetroBox OS 2.0");
+    ESP_LOGI(TAG, "Starting RetroBox OS 3.1");
 
     ESP_LOGI(
         TAG,
-        "Free PSRAM: %u bytes",
+        "Available PSRAM: %u bytes",
         (unsigned int)heap_caps_get_free_size(
             MALLOC_CAP_SPIRAM
         )
@@ -551,46 +641,60 @@ void app_main(void)
     draw_test_screen();
 
     if (framebuffer == NULL) {
-        ESP_LOGE(TAG, "Cannot start without framebuffer");
+        ESP_LOGE(TAG, "Framebuffer missing; startup aborted");
         return;
     }
 
     dashboard_init(panel, framebuffer);
     dashboard_show();
 
-    ESP_LOGI(TAG, "Dashboard displayed");
+    ESP_LOGI(TAG, "Dashboard started");
 
-    if (pcf8574_init() == ESP_OK) {
-        ESP_LOGI(TAG, "PCF8574 initialized");
-    } else {
+    if (pcf8574_init() == ESP_OK)
+        ESP_LOGI(TAG, "PCF8574 ready");
+    else
         ESP_LOGW(TAG, "PCF8574 unavailable");
-    }
 
     ESP_ERROR_CHECK(joystick_init());
 
     update_system_information();
 
-    ESP_LOGI(TAG, "SD card setup postponed");
-    ESP_LOGI(TAG, "RetroBox OS 2.0 controls ready");
+    ESP_LOGI(TAG, "SD card setup deferred");
+    ESP_LOGI(TAG, "Controller ready");
 
-    uint8_t previous_buttons = 0xFF;
     int64_t last_info_update = 0;
 
     while (1) {
         if (pcf8574_read_buttons()) {
+            update_button_debounce();
+
             for (int i = 0; i < 8; i++) {
-                bool current_pressed =
-                    button_pressed(i);
+                bool now_pressed = button_pressed(i);
+                bool was_pressed =
+                    (stable_buttons & (1U << i)) == 0;
 
-                bool old_pressed =
-                    (previous_buttons & (1U << i)) == 0;
-
-                if (current_pressed && !old_pressed) {
-                    handle_button_press(i);
-                }
+                /*
+                 * This loop only processes the stable state.
+                 * Button actions are handled below on transitions.
+                 */
+                (void)now_pressed;
+                (void)was_pressed;
             }
 
-            previous_buttons = button_state;
+            static uint8_t last_stable_buttons = 0xFF;
+
+            for (int i = 0; i < 8; i++) {
+                bool current_pressed =
+                    (stable_buttons & (1U << i)) == 0;
+
+                bool previous_pressed =
+                    (last_stable_buttons & (1U << i)) == 0;
+
+                if (current_pressed && !previous_pressed)
+                    handle_button_press(i);
+            }
+
+            last_stable_buttons = stable_buttons;
         }
 
         joystick_update();
@@ -602,6 +706,6 @@ void app_main(void)
             last_info_update = now;
         }
 
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(pdMS_TO_TICKS(CONTROL_DELAY_MS));
     }
 }
