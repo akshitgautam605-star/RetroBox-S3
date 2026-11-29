@@ -1,9 +1,9 @@
-
 idf_component_register(
     SRCS
         "main.c"
         "dashboard.c"
         "sd_manager.c"
+        "snake_game.c"
     INCLUDE_DIRS
         "."
     REQUIRES
