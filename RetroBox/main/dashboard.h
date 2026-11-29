@@ -3,6 +3,7 @@
 #define RETROBOX_DASHBOARD_H
 
 #include <stdint.h>
+#include <stdbool.h>
 #include "esp_lcd_panel_ops.h"
 
 #define DASHBOARD_WIDTH 480
@@ -18,6 +19,7 @@ void dashboard_go_back(void);
 void dashboard_page_move(int direction);
 void dashboard_page_action(void);
 int dashboard_page_get_selection(void);
+bool dashboard_is_home(void);
 
 void dashboard_set_system_info(
     uint32_t heap,
