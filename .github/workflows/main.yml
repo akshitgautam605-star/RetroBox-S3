@@ -51,8 +51,8 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: RetroBox-S3-Firmware
+          name: RetroBox-S3-Display-Test
           path: |
             RetroBox/build/*.bin
-            RetroBox/build/*.elf
+            RetroBox/build/*.elf\n            RetroBox/RetroBox_S3_merged.bin
           if-no-files-found: warn
