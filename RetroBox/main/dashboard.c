@@ -1,4 +1,6 @@
+
 #include "dashboard.h"
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -6,416 +8,575 @@
 #define W 480
 #define H 320
 
-#define BG       0x0841
-#define WHITE    0xFFFF
-#define YELLOW   0xFFE0
-#define CYAN     0x07FF
-#define DARK     0x1082
-#define HEADER   0x18E3
-#define GREEN    0x07E0
-#define RED      0xF800
-#define BLUE     0x001F
-#define ORANGE   0xFD20
+#define C_BG       0x0841
+#define C_PANEL    0x18E3
+#define C_PANEL2   0x2124
+#define C_WHITE    0xFFFF
+#define C_GRAY     0xBDF7
+#define C_BLUE     0x07FF
+#define C_GREEN    0x07E0
+#define C_YELLOW   0xFFE0
+#define C_RED      0xF800
+#define C_PURPLE   0xF81F
+#define C_CYAN     0x07FF
+#define C_ORANGE   0xFD20
 
-static esp_lcd_panel_handle_t display;
-static uint16_t *screen;
+static esp_lcd_panel_handle_t display = NULL;
+static uint16_t *screen = NULL;
 
 static int selected_item = 0;
 static int current_page = -1;
 static int page_selection = 0;
+
 static bool system_info_view = false;
 
 static uint32_t info_heap = 0;
 static uint32_t info_psram = 0;
 static uint32_t info_uptime = 0;
 
-static bool sound_enabled = false;
+static bool sound_enabled = true;
 static bool brightness_high = true;
 static bool joystick_mode = true;
 
-static char search_text[20] = "";
+static char search_text[32] = "";
 static int search_letter = 0;
 
-static const char *demo_games[4] = {
-    "SPACE DEFENDER",
-    "SNAKE PLAYABLE",
-    "BRICK BREAKER",
-    "PIXEL RUNNER"
-};
-
-static const char *systems[6] = {
-    "NES FAMICOM",
-    "GAME BOY",
-    "GAME BOY COLOR",
-    "SNES",
-    "SEGA MASTER",
-    "MORE SYSTEMS"
-};
-
-static const char *alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-
-/* -------------------------------------------------- */
-/* DRAWING                                             */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   BASIC DRAWING
+--------------------------------------------------------- */
 
 static void pixel(int x, int y, uint16_t color)
 {
-    if (screen && x >= 0 && x < W && y >= 0 && y < H) {
-        screen[y * W + x] = color;
-    }
+    if (!screen || x < 0 || y < 0 || x >= W || y >= H)
+        return;
+
+    screen[y * W + x] = color;
 }
 
-static void rectangle(int x, int y, int w, int h, uint16_t color)
+static void fill_rect(int x, int y, int w, int h, uint16_t color)
 {
-    for (int py = y; py < y + h; py++) {
-        for (int px = x; px < x + w; px++) {
-            pixel(px, py, color);
+    if (!screen)
+        return;
+
+    if (x < 0) {
+        w += x;
+        x = 0;
+    }
+
+    if (y < 0) {
+        h += y;
+        y = 0;
+    }
+
+    if (x + w > W)
+        w = W - x;
+
+    if (y + h > H)
+        h = H - y;
+
+    if (w <= 0 || h <= 0)
+        return;
+
+    for (int yy = y; yy < y + h; yy++) {
+        for (int xx = x; xx < x + w; xx++) {
+            screen[yy * W + xx] = color;
         }
     }
 }
 
-static void border(int x, int y, int w, int h, uint16_t color)
+static void rect(int x, int y, int w, int h, uint16_t color)
 {
-    rectangle(x, y, w, 3, color);
-    rectangle(x, y + h - 3, w, 3, color);
-    rectangle(x, y, 3, h, color);
-    rectangle(x + w - 3, y, 3, h, color);
+    fill_rect(x, y, w, 2, color);
+    fill_rect(x, y + h - 2, w, 2, color);
+    fill_rect(x, y, 2, h, color);
+    fill_rect(x + w - 2, y, 2, h, color);
 }
 
-static void glyph(int x, int y, char c, uint16_t color)
+static void clear_screen(uint16_t color)
 {
-    static const unsigned char font[37][5] = {
-        {0,0,0,0,0},
-        {0x7E,0x11,0x11,0x11,0x7E},
-        {0x7F,0x49,0x49,0x49,0x36},
-        {0x3E,0x41,0x41,0x41,0x22},
-        {0x7F,0x41,0x41,0x22,0x1C},
-        {0x7F,0x49,0x49,0x49,0x41},
-        {0x7F,0x09,0x09,0x09,0x01},
-        {0x3E,0x41,0x49,0x49,0x7A},
-        {0x7F,0x08,0x08,0x08,0x7F},
-        {0x00,0x41,0x7F,0x41,0x00},
-        {0x20,0x40,0x41,0x3F,0x01},
-        {0x7F,0x08,0x14,0x22,0x41},
-        {0x7F,0x40,0x40,0x40,0x40},
-        {0x7F,0x02,0x0C,0x02,0x7F},
-        {0x7F,0x04,0x08,0x10,0x7F},
-        {0x3E,0x41,0x41,0x41,0x3E},
-        {0x7F,0x09,0x09,0x09,0x06},
-        {0x3E,0x41,0x51,0x21,0x5E},
-        {0x7F,0x09,0x19,0x29,0x46},
-        {0x46,0x49,0x49,0x49,0x31},
-        {0x01,0x01,0x7F,0x01,0x01},
-        {0x3F,0x40,0x40,0x40,0x3F},
-        {0x1F,0x20,0x40,0x20,0x1F},
-        {0x3F,0x40,0x38,0x40,0x3F},
-        {0x63,0x14,0x08,0x14,0x63},
-        {0x07,0x08,0x70,0x08,0x07},
-        {0x61,0x51,0x49,0x45,0x43},
-        {0x3E,0x51,0x49,0x45,0x3E},
-        {0x00,0x42,0x7F,0x40,0x00},
-        {0x42,0x61,0x51,0x49,0x46},
-        {0x21,0x41,0x45,0x4B,0x31},
-        {0x18,0x14,0x12,0x7F,0x10},
-        {0x27,0x45,0x45,0x45,0x39},
-        {0x3C,0x4A,0x49,0x49,0x30},
-        {0x01,0x71,0x09,0x05,0x03},
-        {0x36,0x49,0x49,0x49,0x36},
-        {0x06,0x49,0x49,0x29,0x1E}
-    };
+    if (!screen)
+        return;
 
-    int index = 0;
+    for (int i = 0; i < W * H; i++)
+        screen[i] = color;
+}
 
-    if (c >= 'A' && c <= 'Z') {
-        index = c - 'A' + 1;
-    } else if (c >= '0' && c <= '9') {
-        index = c - '0' + 27;
+/* ---------------------------------------------------------
+   SIMPLE 5x7 FONT
+--------------------------------------------------------- */
+
+static const uint8_t *get_glyph(char c)
+{
+    static const uint8_t blank[7] = {0,0,0,0,0,0,0};
+
+    static const uint8_t A[7] = {14,17,17,31,17,17,17};
+    static const uint8_t B[7] = {30,17,17,30,17,17,30};
+    static const uint8_t C[7] = {14,17,16,16,16,17,14};
+    static const uint8_t D[7] = {30,17,17,17,17,17,30};
+    static const uint8_t E[7] = {31,16,16,30,16,16,31};
+    static const uint8_t F[7] = {31,16,16,30,16,16,16};
+    static const uint8_t G[7] = {14,17,16,23,17,17,14};
+    static const uint8_t H[7] = {17,17,17,31,17,17,17};
+    static const uint8_t I[7] = {14,4,4,4,4,4,14};
+    static const uint8_t J[7] = {7,2,2,2,18,18,12};
+    static const uint8_t K[7] = {17,18,20,24,20,18,17};
+    static const uint8_t L[7] = {16,16,16,16,16,16,31};
+    static const uint8_t M[7] = {17,27,21,21,17,17,17};
+    static const uint8_t N[7] = {17,25,21,19,17,17,17};
+    static const uint8_t O[7] = {14,17,17,17,17,17,14};
+    static const uint8_t P[7] = {30,17,17,30,16,16,16};
+    static const uint8_t Q[7] = {14,17,17,17,21,18,13};
+    static const uint8_t R[7] = {30,17,17,30,20,18,17};
+    static const uint8_t S[7] = {15,16,16,14,1,1,30};
+    static const uint8_t T[7] = {31,4,4,4,4,4,4};
+    static const uint8_t U[7] = {17,17,17,17,17,17,14};
+    static const uint8_t V[7] = {17,17,17,17,17,10,4};
+    static const uint8_t X[7] = {17,17,10,4,10,17,17};
+    static const uint8_t Y[7] = {17,17,10,4,4,4,4};
+    static const uint8_t Z[7] = {31,1,2,4,8,16,31};
+
+    static const uint8_t N0[7] = {14,17,19,21,25,17,14};
+    static const uint8_t N1[7] = {4,12,4,4,4,4,14};
+    static const uint8_t N2[7] = {14,17,1,2,4,8,31};
+    static const uint8_t N3[7] = {30,1,1,14,1,1,30};
+    static const uint8_t N4[7] = {2,6,10,18,31,2,2};
+    static const uint8_t N5[7] = {31,16,16,30,1,1,30};
+    static const uint8_t N6[7] = {14,16,16,30,17,17,14};
+    static const uint8_t N7[7] = {31,1,2,4,8,8,8};
+    static const uint8_t N8[7] = {14,17,17,14,17,17,14};
+    static const uint8_t N9[7] = {14,17,17,15,1,1,14};
+
+    static const uint8_t dash[7] = {0,0,0,31,0,0,0};
+    static const uint8_t colon[7] = {0,4,4,0,4,4,0};
+    static const uint8_t dot[7] = {0,0,0,0,0,4,4};
+    static const uint8_t slash[7] = {1,2,2,4,8,8,16};
+    static const uint8_t plus[7] = {0,4,4,31,4,4,0};
+    static const uint8_t star[7] = {0,21,14,31,14,21,0};
+    static const uint8_t question[7] = {14,17,1,2,4,0,4};
+
+    switch (c) {
+        case 'A': return A;
+        case 'B': return B;
+        case 'C': return C;
+        case 'D': return D;
+        case 'E': return E;
+        case 'F': return F;
+        case 'G': return G;
+        case 'H': return H;
+        case 'I': return I;
+        case 'J': return J;
+        case 'K': return K;
+        case 'L': return L;
+        case 'M': return M;
+        case 'N': return N;
+        case 'O': return O;
+        case 'P': return P;
+        case 'Q': return Q;
+        case 'R': return R;
+        case 'S': return S;
+        case 'T': return T;
+        case 'U': return U;
+        case 'V': return V;
+        case 'X': return X;
+        case 'Y': return Y;
+        case 'Z': return Z;
+
+        case '0': return N0;
+        case '1': return N1;
+        case '2': return N2;
+        case '3': return N3;
+        case '4': return N4;
+        case '5': return N5;
+        case '6': return N6;
+        case '7': return N7;
+        case '8': return N8;
+        case '9': return N9;
+
+        case '-': return dash;
+        case ':': return colon;
+        case '.': return dot;
+        case '/': return slash;
+        case '+': return plus;
+        case '*': return star;
+        case '?': return question;
+        case ' ': return blank;
+
+        default: return question;
     }
+}
 
-    for (int col = 0; col < 5; col++) {
-        for (int row = 0; row < 7; row++) {
-            if (font[index][col] & (1U << row)) {
-                pixel(x + col, y + row, color);
+static void draw_char(int x, int y, char c, uint16_t color, int scale)
+{
+    if (c >= 'a' && c <= 'z')
+        c = c - 'a' + 'A';
+
+    const uint8_t *glyph = get_glyph(c);
+
+    for (int row = 0; row < 7; row++) {
+        for (int col = 0; col < 5; col++) {
+            if (glyph[row] & (1 << (4 - col))) {
+                fill_rect(
+                    x + col * scale,
+                    y + row * scale,
+                    scale,
+                    scale,
+                    color
+                );
             }
         }
     }
 }
 
-static void text(int x, int y, const char *value, uint16_t color)
+static void draw_text(int x, int y, const char *text,
+                     uint16_t color, int scale)
 {
-    while (*value) {
-        glyph(x, y, *value, color);
-        x += 7;
-        value++;
+    if (!text)
+        return;
+
+    while (*text) {
+        draw_char(x, y, *text, color, scale);
+        x += 6 * scale;
+        text++;
     }
 }
 
-static void number_text(int x, int y, uint32_t value, uint16_t color)
+static void draw_number(int x, int y, uint32_t number,
+                       uint16_t color, int scale)
 {
     char buffer[16];
     snprintf(buffer, sizeof(buffer), "%lu",
-             (unsigned long)value);
-    text(x, y, buffer, color);
+             (unsigned long)number);
+    draw_text(x, y, buffer, color, scale);
 }
 
-static void draw_card(int x, int y, const char *label,
-                     uint16_t color, int item)
-{
-    rectangle(x, y, 135, 82, DARK);
-    rectangle(x + 4, y + 4, 127, 74, color);
-    rectangle(x + 4, y + 55, 127, 23, DARK);
-    text(x + 12, y + 63, label, WHITE);
+/* ---------------------------------------------------------
+   UI HELPERS
+--------------------------------------------------------- */
 
-    if (selected_item == item) {
-        border(x, y, 135, 82, YELLOW);
+static void draw_header(const char *title)
+{
+    fill_rect(0, 0, W, 42, C_PANEL);
+    fill_rect(0, 40, W, 2, C_BLUE);
+
+    draw_text(14, 13, "RETROBOX OS", C_CYAN, 2);
+    draw_text(250, 13, title, C_WHITE, 2);
+}
+
+static void draw_footer(const char *text)
+{
+    fill_rect(0, H - 26, W, 26, C_PANEL);
+    draw_text(10, H - 18, text, C_GRAY, 1);
+}
+
+static void draw_card(int x, int y, int w, int h,
+                      const char *title, const char *subtitle,
+                      uint16_t color, bool selected)
+{
+    uint16_t border_color = selected ? C_WHITE : color;
+
+    fill_rect(x, y, w, h, C_PANEL2);
+    rect(x, y, w, h, border_color);
+
+    fill_rect(x + 8, y + 8, w - 16, 6, color);
+
+    draw_text(x + 12, y + 25, title, C_WHITE, 2);
+    draw_text(x + 12, y + 52, subtitle, C_GRAY, 1);
+
+    if (selected) {
+        fill_rect(x + w - 16, y + 10, 8, 8, C_GREEN);
     }
 }
 
-/* -------------------------------------------------- */
-/* HOME DASHBOARD                                      */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   HOME DASHBOARD
+--------------------------------------------------------- */
 
 static void draw_dashboard(void)
 {
-    rectangle(0, 0, W, H, BG);
+    clear_screen(C_BG);
 
-    rectangle(0, 0, W, 48, HEADER);
-    text(16, 12, "RETROBOX OS", WHITE);
-    text(360, 12, "VERSION 2", YELLOW);
+    draw_header("HOME");
 
-    text(18, 62, "GAME CONSOLE", WHITE);
-    text(18, 76, "SELECT A CATEGORY", CYAN);
+    draw_text(18, 56, "YOUR GAMING SYSTEM", C_GRAY, 1);
 
-    draw_card(15, 105, "GAMES", 0x03EF, 0);
-    draw_card(172, 105, "SYSTEMS", 0x401F, 1);
-    draw_card(329, 105, "SEARCH", ORANGE, 2);
-    draw_card(15, 205, "FAVORITES", RED, 3);
-    draw_card(172, 205, "SETTINGS", BLUE, 4);
-    draw_card(329, 205, "SAVES", GREEN, 5);
+    draw_card(16, 76, 144, 88,
+              "GAMES", "PLAY", C_BLUE,
+              selected_item == 0);
 
-    rectangle(0, 300, W, 20, HEADER);
-    text(12, 306, "RETROBOX S3", WHITE);
-    text(350, 306, "READY", CYAN);
+    draw_card(168, 76, 144, 88,
+              "SYSTEMS", "LIBRARY", C_GREEN,
+              selected_item == 1);
+
+    draw_card(320, 76, 144, 88,
+              "SEARCH", "FIND GAME", C_PURPLE,
+              selected_item == 2);
+
+    draw_card(16, 178, 144, 88,
+              "FAVORITES", "SAVED LIST", C_ORANGE,
+              selected_item == 3);
+
+    draw_card(168, 178, 144, 88,
+              "SETTINGS", "CONFIGURE", C_CYAN,
+              selected_item == 4);
+
+    draw_card(320, 178, 144, 88,
+              "SAVES", "SAVE MANAGER", C_RED,
+              selected_item == 5);
+
+    draw_footer("JOYSTICK: MOVE     A: OPEN");
 }
 
-/* -------------------------------------------------- */
-/* PAGE HEADER                                         */
-/* -------------------------------------------------- */
-
-static void page_header(const char *title)
-{
-    rectangle(0, 0, W, H, BG);
-    rectangle(0, 0, W, 48, HEADER);
-
-    text(16, 12, "RETROBOX OS", WHITE);
-    text(350, 12, title, YELLOW);
-
-    rectangle(20, 100, 440, 2, CYAN);
-
-    rectangle(0, 300, W, 20, HEADER);
-    text(12, 306, "A SELECT  B BACK", WHITE);
-}
-
-/* -------------------------------------------------- */
-/* GAMES PAGE                                          */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   GAMES PAGE
+--------------------------------------------------------- */
 
 static void draw_games(void)
 {
-    page_header("GAMES");
+    const char *games[] = {
+        "SPACE DEFENDER",
+        "SNAKE PLAYABLE",
+        "BRICK BREAKER",
+        "PIXEL RUNNER"
+    };
 
-    text(30, 70, "GAME LIBRARY", WHITE);
+    clear_screen(C_BG);
+    draw_header("GAMES");
 
     for (int i = 0; i < 4; i++) {
-        int y = 120 + i * 38;
+        int y = 62 + i * 48;
 
-        rectangle(25, y, 430, 32, DARK);
+        fill_rect(16, y, 448, 40, C_PANEL2);
 
-        if (page_selection == i) {
-            border(25, y, 430, 32, YELLOW);
-        }
+        rect(16, y, 448, 40,
+             page_selection == i ? C_WHITE : C_BLUE);
 
-        text(40, y + 11, demo_games[i],
-             i == 1 ? GREEN : WHITE);
+        draw_text(30, y + 14, games[i], C_WHITE, 2);
+
+        if (i == 1)
+            draw_text(350, y + 14, "READY", C_GREEN, 1);
+        else
+            draw_text(350, y + 14, "DEMO", C_GRAY, 1);
     }
 
-    text(30, 285, "SNAKE IS PLAYABLE", CYAN);
+    draw_footer("UP/DOWN: SELECT     A: PLAY     B: BACK");
 }
 
-/* -------------------------------------------------- */
-/* SYSTEMS PAGE                                        */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   SYSTEMS PAGE
+--------------------------------------------------------- */
 
 static void draw_systems(void)
 {
-    page_header("SYSTEMS");
+    const char *systems[] = {
+        "ARCADE",
+        "RETRO GAMES",
+        "CLASSIC",
+        "MODERN",
+        "BUILT-IN GAMES",
+        "SD CARD SYSTEM"
+    };
 
-    text(30, 70, "COMPATIBLE SYSTEMS", WHITE);
+    clear_screen(C_BG);
+    draw_header("SYSTEMS");
 
     for (int i = 0; i < 6; i++) {
-        int y = 115 + i * 28;
+        int y = 54 + i * 38;
 
-        rectangle(25, y, 430, 24, DARK);
+        fill_rect(18, y, 444, 32, C_PANEL2);
 
-        if (page_selection == i) {
-            border(25, y, 430, 24, YELLOW);
-        }
+        rect(18, y, 444, 32,
+             page_selection == i ? C_WHITE : C_GREEN);
 
-        text(40, y + 8, systems[i], WHITE);
+        draw_text(30, y + 12, systems[i], C_WHITE, 1);
     }
 
-    text(30, 285, "EMULATORS WILL BE ADDED", CYAN);
+    draw_footer("UP/DOWN: SELECT     B: BACK");
 }
 
-/* -------------------------------------------------- */
-/* SEARCH PAGE                                         */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   SEARCH PAGE
+--------------------------------------------------------- */
 
 static void draw_search(void)
 {
-    page_header("SEARCH");
+    clear_screen(C_BG);
+    draw_header("SEARCH");
 
-    text(30, 65, "SEARCH GAME NAME", WHITE);
+    fill_rect(20, 52, 440, 32, C_PANEL2);
+    rect(20, 52, 440, 32, C_CYAN);
 
-    rectangle(25, 85, 430, 32, DARK);
-    border(25, 85, 430, 32, CYAN);
+    draw_text(30, 64, "SEARCH:", C_WHITE, 1);
+    draw_text(110, 64, search_text, C_GREEN, 1);
 
-    text(40, 98, search_text, YELLOW);
+    const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-    int count = (int)strlen(alphabet);
+    for (int i = 0; i < 26; i++) {
+        int col = i % 7;
+        int row = i / 7;
 
-    for (int i = 0; i < count; i++) {
-        int col = i % 12;
-        int row = i / 12;
+        int x = 30 + col * 60;
+        int y = 98 + row * 42;
 
-        int x = 24 + col * 36;
-        int y = 140 + row * 38;
+        fill_rect(x, y, 48, 32, C_PANEL2);
 
-        rectangle(x, y, 30, 28, DARK);
+        rect(x, y, 48, 32,
+             page_selection == i ? C_WHITE : C_BLUE);
 
-        if (page_selection == i) {
-            border(x, y, 30, 28, YELLOW);
-        }
-
-        char letter[2] = { alphabet[i], '\0' };
-        text(x + 10, y + 10, letter, WHITE);
+        char letter[2] = {letters[i], '\0'};
+        draw_text(x + 17, y + 12, letter, C_WHITE, 1);
     }
 
-    text(30, 278, "A ADD LETTER B DELETE", CYAN);
+    draw_footer("A: ADD LETTER     B: BACK");
 }
 
-/* -------------------------------------------------- */
-/* FAVORITES                                           */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   FAVORITES PAGE
+--------------------------------------------------------- */
 
 static void draw_favorites(void)
 {
-    page_header("FAVORITES");
+    clear_screen(C_BG);
+    draw_header("FAVORITES");
 
-    text(30, 70, "YOUR FAVORITE GAMES", WHITE);
+    fill_rect(20, 62, 440, 54, C_PANEL2);
+    rect(20, 62, 440, 54, C_ORANGE);
 
-    rectangle(25, 120, 430, 60, DARK);
-    text(40, 140, "NO FAVORITES YET", YELLOW);
+    draw_text(34, 82, "FAVORITE GAMES", C_WHITE, 2);
 
-    text(30, 200, "MARK GAMES AS FAVORITES", CYAN);
-    text(30, 220, "WHEN GAME LIBRARY IS READY", CYAN);
+    fill_rect(20, 130, 440, 100, C_PANEL2);
+    rect(20, 130, 440, 100, C_BLUE);
+
+    draw_text(34, 150, "NO FAVORITES YET", C_GRAY, 2);
+    draw_text(34, 184, "FEATURE READY FOR", C_GRAY, 1);
+    draw_text(34, 198, "GAME LIBRARY UPGRADE", C_GRAY, 1);
+
+    draw_footer("B: BACK");
 }
 
-/* -------------------------------------------------- */
-/* SETTINGS                                            */
-/* -------------------------------------------------- */
-
-static void draw_settings(void)
-{
-    page_header("SETTINGS");
-
-    text(30, 70, "CONSOLE CONFIGURATION", WHITE);
-
-    const char *items[5] = {
-        "SOUND",
-        "BRIGHTNESS",
-        "JOYSTICK",
-        "SYSTEM INFO",
-        "ABOUT RETROBOX"
-    };
-
-    for (int i = 0; i < 5; i++) {
-        int y = 115 + i * 34;
-
-        rectangle(25, y, 430, 28, DARK);
-
-        if (page_selection == i) {
-            border(25, y, 430, 28, YELLOW);
-        }
-
-        text(40, y + 10, items[i], WHITE);
-
-        if (i == 0) {
-            text(350, y + 10, sound_enabled ? "ON" : "OFF",
-                 sound_enabled ? GREEN : RED);
-        } else if (i == 1) {
-            text(350, y + 10, brightness_high ? "HIGH" : "LOW",
-                 YELLOW);
-        } else if (i == 2) {
-            text(350, y + 10, joystick_mode ? "ANALOG" : "DIGITAL",
-                 CYAN);
-        } else if (i == 3) {
-            text(350, y + 10, "OPEN", CYAN);
-        } else if (i == 4) {
-            text(350, y + 10, "OPEN", CYAN);
-        }
-    }
-
-    text(30, 290, "A CHANGE OR OPEN", CYAN);
-}
-
-/* -------------------------------------------------- */
-/* SYSTEM INFO                                         */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   SYSTEM INFORMATION
+--------------------------------------------------------- */
 
 static void draw_system_info(void)
 {
-    page_header("INFO");
+    clear_screen(C_BG);
+    draw_header("SYSTEM INFO");
 
-    text(30, 65, "RETROBOX SYSTEM INFO", WHITE);
+    fill_rect(20, 58, 440, 48, C_PANEL2);
+    rect(20, 58, 440, 48, C_BLUE);
 
-    text(30, 110, "CHIP ESP32 S3", CYAN);
-    text(30, 140, "FLASH 16 MB", WHITE);
-    text(30, 170, "PSRAM FREE", WHITE);
-    number_text(170, 170, info_psram, YELLOW);
+    draw_text(34, 76, "ESP32-S3", C_CYAN, 2);
 
-    text(30, 200, "HEAP FREE", WHITE);
-    number_text(170, 200, info_heap, YELLOW);
+    fill_rect(20, 118, 440, 42, C_PANEL2);
+    rect(20, 118, 440, 42, C_GREEN);
 
-    text(30, 230, "UPTIME SEC", WHITE);
-    number_text(170, 230, info_uptime, YELLOW);
+    draw_text(34, 134, "FREE HEAP:", C_WHITE, 1);
+    draw_number(210, 134, info_heap, C_YELLOW, 1);
+    draw_text(370, 134, "BYTES", C_GRAY, 1);
 
-    text(30, 260, "DISPLAY ILI9488", CYAN);
-    text(30, 280, "480 X 320", CYAN);
+    fill_rect(20, 170, 440, 42, C_PANEL2);
+    rect(20, 170, 440, 42, C_PURPLE);
+
+    draw_text(34, 186, "FREE PSRAM:", C_WHITE, 1);
+    draw_number(210, 186, info_psram, C_YELLOW, 1);
+    draw_text(370, 186, "BYTES", C_GRAY, 1);
+
+    fill_rect(20, 222, 440, 42, C_PANEL2);
+    rect(20, 222, 440, 42, C_ORANGE);
+
+    draw_text(34, 238, "UPTIME:", C_WHITE, 1);
+
+    uint32_t hours = info_uptime / 3600;
+    uint32_t minutes = (info_uptime % 3600) / 60;
+    uint32_t seconds = info_uptime % 60;
+
+    char uptime[24];
+    snprintf(uptime, sizeof(uptime),
+             "%02lu:%02lu:%02lu",
+             (unsigned long)hours,
+             (unsigned long)minutes,
+             (unsigned long)seconds);
+
+    draw_text(210, 238, uptime, C_YELLOW, 1);
+
+    draw_footer("B: BACK");
 }
 
-/* -------------------------------------------------- */
-/* SAVES                                               */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   SETTINGS PAGE
+--------------------------------------------------------- */
+
+static void draw_settings(void)
+{
+    const char *rows[] = {
+        "SOUND",
+        "BRIGHTNESS",
+        "JOYSTICK MODE",
+        "SYSTEM INFORMATION"
+    };
+
+    clear_screen(C_BG);
+    draw_header("SETTINGS");
+
+    for (int i = 0; i < 4; i++) {
+        int y = 64 + i * 48;
+
+        fill_rect(18, y, 444, 40, C_PANEL2);
+
+        rect(18, y, 444, 40,
+             page_selection == i ? C_WHITE : C_CYAN);
+
+        draw_text(32, y + 14, rows[i], C_WHITE, 1);
+
+        if (i == 0)
+            draw_text(350, y + 14,
+                      sound_enabled ? "ON" : "OFF",
+                      sound_enabled ? C_GREEN : C_RED, 1);
+
+        if (i == 1)
+            draw_text(350, y + 14,
+                      brightness_high ? "HIGH" : "LOW",
+                      C_YELLOW, 1);
+
+        if (i == 2)
+            draw_text(350, y + 14,
+                      joystick_mode ? "ON" : "OFF",
+                      C_GREEN, 1);
+
+        if (i == 3)
+            draw_text(350, y + 14, "OPEN", C_BLUE, 1);
+    }
+
+    draw_footer("A: CHANGE/OPEN     B: BACK");
+}
+
+/* ---------------------------------------------------------
+   SAVE PAGE
+--------------------------------------------------------- */
 
 static void draw_saves(void)
 {
-    page_header("SAVES");
+    clear_screen(C_BG);
+    draw_header("SAVE MANAGER");
 
-    text(30, 70, "SAVE GAME MANAGER", WHITE);
+    fill_rect(20, 64, 440, 50, C_PANEL2);
+    rect(20, 64, 440, 50, C_GREEN);
 
-    rectangle(25, 120, 430, 60, DARK);
-    text(40, 140, "SD CARD REQUIRED", YELLOW);
+    draw_text(34, 82, "GAME SAVE SYSTEM", C_WHITE, 2);
 
-    text(30, 200, "SAVE STATES", CYAN);
-    text(30, 220, "GAME PROGRESS", CYAN);
-    text(30, 240, "HIGH SCORES", CYAN);
+    fill_rect(20, 124, 440, 92, C_PANEL2);
+    rect(20, 124, 440, 92, C_BLUE);
+
+    draw_text(34, 144, "SD CARD REQUIRED", C_YELLOW, 2);
+    draw_text(34, 180, "SAVE FEATURES WILL BE", C_GRAY, 1);
+    draw_text(34, 194, "ACTIVATED LATER", C_GRAY, 1);
+
+    draw_footer("B: BACK");
 }
 
-/* -------------------------------------------------- */
-/* PAGE DRAW                                           */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   PAGE DRAWER
+--------------------------------------------------------- */
 
 static void draw_page(void)
 {
@@ -425,22 +586,42 @@ static void draw_page(void)
     }
 
     switch (current_page) {
-        case 0: draw_games(); break;
-        case 1: draw_systems(); break;
-        case 2: draw_search(); break;
-        case 3: draw_favorites(); break;
-        case 4: draw_settings(); break;
-        case 5: draw_saves(); break;
-        default: draw_dashboard(); break;
+        case 0:
+            draw_games();
+            break;
+
+        case 1:
+            draw_systems();
+            break;
+
+        case 2:
+            draw_search();
+            break;
+
+        case 3:
+            draw_favorites();
+            break;
+
+        case 4:
+            draw_settings();
+            break;
+
+        case 5:
+            draw_saves();
+            break;
+
+        default:
+            draw_dashboard();
+            break;
     }
 }
 
-/* -------------------------------------------------- */
-/* PUBLIC FUNCTIONS                                    */
-/* -------------------------------------------------- */
+/* ---------------------------------------------------------
+   PUBLIC FUNCTIONS
+--------------------------------------------------------- */
 
 void dashboard_init(esp_lcd_panel_handle_t panel,
-                    uint16_t *framebuffer)
+                   uint16_t *framebuffer)
 {
     display = panel;
     screen = framebuffer;
@@ -448,35 +629,39 @@ void dashboard_init(esp_lcd_panel_handle_t panel,
     selected_item = 0;
     current_page = -1;
     page_selection = 0;
+
     system_info_view = false;
+
+    sound_enabled = true;
+    brightness_high = true;
+    joystick_mode = true;
 
     search_text[0] = '\0';
     search_letter = 0;
+
+    dashboard_show();
 }
 
 void dashboard_set_selection(int selection)
 {
-    if (selection < 0 || selection >= DASHBOARD_ITEMS) {
-        return;
-    }
+    if (selection < 0)
+        selection = 0;
 
-    if (current_page != -1) {
-        return;
-    }
+    if (selection >= DASHBOARD_ITEMS)
+        selection = DASHBOARD_ITEMS - 1;
 
     selected_item = selection;
-    dashboard_show();
+
+    if (current_page == -1)
+        dashboard_show();
 }
 
 void dashboard_open_selected(void)
 {
-    if (selected_item < 0 || selected_item >= DASHBOARD_ITEMS) {
-        return;
-    }
-
     current_page = selected_item;
     page_selection = 0;
     system_info_view = false;
+
     dashboard_show();
 }
 
@@ -484,41 +669,53 @@ void dashboard_go_back(void)
 {
     if (system_info_view) {
         system_info_view = false;
-        page_selection = 3;
-        dashboard_show();
-        return;
+    } else {
+        current_page = -1;
+        page_selection = 0;
     }
 
-    current_page = -1;
-    page_selection = 0;
     dashboard_show();
 }
 
 void dashboard_page_move(int direction)
 {
-    if (current_page < 0) {
+    if (current_page == -1)
         return;
-    }
+
+    if (system_info_view)
+        return;
 
     int maximum = 0;
 
     switch (current_page) {
-        case 0: maximum = 3; break;
-        case 1: maximum = 5; break;
-        case 2: maximum = (int)strlen(alphabet) - 1; break;
-        case 4: maximum = 4; break;
-        default: maximum = 0; break;
+        case 0:
+            maximum = 3;
+            break;
+
+        case 1:
+            maximum = 5;
+            break;
+
+        case 2:
+            maximum = 25;
+            break;
+
+        case 4:
+            maximum = 3;
+            break;
+
+        default:
+            maximum = 0;
+            break;
     }
 
     page_selection += direction;
 
-    if (page_selection < 0) {
-        page_selection = 0;
-    }
-
-    if (page_selection > maximum) {
+    if (page_selection < 0)
         page_selection = maximum;
-    }
+
+    if (page_selection > maximum)
+        page_selection = 0;
 
     dashboard_show();
 }
@@ -528,75 +725,92 @@ int dashboard_page_get_selection(void)
     return page_selection;
 }
 
+bool dashboard_is_home(void)
+{
+    return (current_page == -1);
+}
+
 void dashboard_page_action(void)
 {
-    if (current_page == 0) {
-        /* Main code launches Snake when selected index is 1. */
+    if (current_page == -1) {
+        dashboard_open_selected();
         return;
     }
 
-    if (current_page == 1) {
-        /* Systems list currently informational. */
+    if (system_info_view) {
+        system_info_view = false;
+        dashboard_show();
         return;
     }
 
     if (current_page == 2) {
-        char letter = alphabet[page_selection];
+        const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-        if (strlen(search_text) < sizeof(search_text) - 2) {
-            int len = (int)strlen(search_text);
-            search_text[len] = letter;
-            search_text[len + 1] = '\0';
+        if (page_selection >= 0 && page_selection < 26) {
+            char letter = letters[page_selection];
+
+            int length = strlen(search_text);
+
+            if (length < (int)sizeof(search_text) - 1) {
+                search_text[length] = letter;
+                search_text[length + 1] = '\0';
+            }
+
+            search_letter = page_selection;
         }
-
-        dashboard_show();
-        return;
     }
 
     if (current_page == 4) {
-        if (page_selection == 0) {
-            sound_enabled = !sound_enabled;
-        } else if (page_selection == 1) {
-            brightness_high = !brightness_high;
-        } else if (page_selection == 2) {
-            joystick_mode = !joystick_mode;
-        } else if (page_selection == 3) {
-            system_info_view = true;
-        }
+        switch (page_selection) {
+            case 0:
+                sound_enabled = !sound_enabled;
+                break;
 
-        dashboard_show();
-        return;
+            case 1:
+                brightness_high = !brightness_high;
+                break;
+
+            case 2:
+                joystick_mode = !joystick_mode;
+                break;
+
+            case 3:
+                system_info_view = true;
+                break;
+        }
     }
 
     dashboard_show();
 }
 
 void dashboard_set_system_info(uint32_t heap,
-                               uint32_t psram,
-                               uint32_t uptime_seconds)
+                              uint32_t psram,
+                              uint32_t uptime_seconds)
 {
     info_heap = heap;
     info_psram = psram;
     info_uptime = uptime_seconds;
 
-    if (display && current_page == 4) {
+    if (current_page == 4 && system_info_view)
         dashboard_show();
-    }
 }
 
 void dashboard_show(void)
 {
-    if (display == NULL || screen == NULL) {
+    if (display == NULL || screen == NULL)
         return;
-    }
 
-    if (current_page == -1) {
+    if (current_page == -1)
         draw_dashboard();
-    } else {
+    else
         draw_page();
-    }
 
     esp_lcd_panel_draw_bitmap(
-        display, 0, 0, W, H, screen
+        display,
+        0,
+        0,
+        W,
+        H,
+        screen
     );
 }
