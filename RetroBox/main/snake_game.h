@@ -1,11 +1,10 @@
 #ifndef SNAKE_GAME_H
 #define SNAKE_GAME_H
 
+#include <stdint.h>
 #include "esp_lcd_panel_ops.h"
 #include "esp_adc/adc_oneshot.h"
 #include "driver/i2c_master.h"
-#include "driver/adc.h"
-#include <stdint.h>
 
 void snake_game_run(
     esp_lcd_panel_handle_t panel,
