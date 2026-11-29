@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define W 480
-#define H 320
+#define SCREEN_H 320
 
 #define C_BG       0x0841
 #define C_PANEL    0x18E3
@@ -41,17 +41,9 @@ static bool joystick_mode = true;
 static char search_text[32] = "";
 static int search_letter = 0;
 
-/* ---------------------------------------------------------
-   BASIC DRAWING
---------------------------------------------------------- */
-
-static void pixel(int x, int y, uint16_t color)
-{
-    if (!screen || x < 0 || y < 0 || x >= W || y >= H)
-        return;
-
-    screen[y * W + x] = color;
-}
+/* =========================================================
+   DRAWING FUNCTIONS
+========================================================= */
 
 static void fill_rect(int x, int y, int w, int h, uint16_t color)
 {
@@ -71,8 +63,8 @@ static void fill_rect(int x, int y, int w, int h, uint16_t color)
     if (x + w > W)
         w = W - x;
 
-    if (y + h > H)
-        h = H - y;
+    if (y + h > SCREEN_H)
+        h = SCREEN_H - y;
 
     if (w <= 0 || h <= 0)
         return;
@@ -97,13 +89,13 @@ static void clear_screen(uint16_t color)
     if (!screen)
         return;
 
-    for (int i = 0; i < W * H; i++)
+    for (int i = 0; i < W * SCREEN_H; i++)
         screen[i] = color;
 }
 
-/* ---------------------------------------------------------
-   SIMPLE 5x7 FONT
---------------------------------------------------------- */
+/* =========================================================
+   FONT
+========================================================= */
 
 static const uint8_t *get_glyph(char c)
 {
@@ -205,7 +197,8 @@ static const uint8_t *get_glyph(char c)
     }
 }
 
-static void draw_char(int x, int y, char c, uint16_t color, int scale)
+static void draw_char(int x, int y, char c,
+                      uint16_t color, int scale)
 {
     if (c >= 'a' && c <= 'z')
         c = c - 'a' + 'A';
@@ -228,7 +221,7 @@ static void draw_char(int x, int y, char c, uint16_t color, int scale)
 }
 
 static void draw_text(int x, int y, const char *text,
-                     uint16_t color, int scale)
+                      uint16_t color, int scale)
 {
     if (!text)
         return;
@@ -241,17 +234,19 @@ static void draw_text(int x, int y, const char *text,
 }
 
 static void draw_number(int x, int y, uint32_t number,
-                       uint16_t color, int scale)
+                        uint16_t color, int scale)
 {
     char buffer[16];
+
     snprintf(buffer, sizeof(buffer), "%lu",
              (unsigned long)number);
+
     draw_text(x, y, buffer, color, scale);
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    UI HELPERS
---------------------------------------------------------- */
+========================================================= */
 
 static void draw_header(const char *title)
 {
@@ -264,8 +259,8 @@ static void draw_header(const char *title)
 
 static void draw_footer(const char *text)
 {
-    fill_rect(0, H - 26, W, 26, C_PANEL);
-    draw_text(10, H - 18, text, C_GRAY, 1);
+    fill_rect(0, SCREEN_H - 26, W, 26, C_PANEL);
+    draw_text(10, SCREEN_H - 18, text, C_GRAY, 1);
 }
 
 static void draw_card(int x, int y, int w, int h,
@@ -282,19 +277,17 @@ static void draw_card(int x, int y, int w, int h,
     draw_text(x + 12, y + 25, title, C_WHITE, 2);
     draw_text(x + 12, y + 52, subtitle, C_GRAY, 1);
 
-    if (selected) {
+    if (selected)
         fill_rect(x + w - 16, y + 10, 8, 8, C_GREEN);
-    }
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    HOME DASHBOARD
---------------------------------------------------------- */
+========================================================= */
 
 static void draw_dashboard(void)
 {
     clear_screen(C_BG);
-
     draw_header("HOME");
 
     draw_text(18, 56, "YOUR GAMING SYSTEM", C_GRAY, 1);
@@ -326,9 +319,9 @@ static void draw_dashboard(void)
     draw_footer("JOYSTICK: MOVE     A: OPEN");
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    GAMES PAGE
---------------------------------------------------------- */
+========================================================= */
 
 static void draw_games(void)
 {
@@ -361,9 +354,9 @@ static void draw_games(void)
     draw_footer("UP/DOWN: SELECT     A: PLAY     B: BACK");
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    SYSTEMS PAGE
---------------------------------------------------------- */
+========================================================= */
 
 static void draw_systems(void)
 {
@@ -393,9 +386,9 @@ static void draw_systems(void)
     draw_footer("UP/DOWN: SELECT     B: BACK");
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    SEARCH PAGE
---------------------------------------------------------- */
+========================================================= */
 
 static void draw_search(void)
 {
@@ -423,15 +416,16 @@ static void draw_search(void)
              page_selection == i ? C_WHITE : C_BLUE);
 
         char letter[2] = {letters[i], '\0'};
+
         draw_text(x + 17, y + 12, letter, C_WHITE, 1);
     }
 
     draw_footer("A: ADD LETTER     B: BACK");
 }
 
-/* ---------------------------------------------------------
-   FAVORITES PAGE
---------------------------------------------------------- */
+/* =========================================================
+   FAVORITES
+========================================================= */
 
 static void draw_favorites(void)
 {
@@ -453,9 +447,9 @@ static void draw_favorites(void)
     draw_footer("B: BACK");
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    SYSTEM INFORMATION
---------------------------------------------------------- */
+========================================================= */
 
 static void draw_system_info(void)
 {
@@ -491,6 +485,7 @@ static void draw_system_info(void)
     uint32_t seconds = info_uptime % 60;
 
     char uptime[24];
+
     snprintf(uptime, sizeof(uptime),
              "%02lu:%02lu:%02lu",
              (unsigned long)hours,
@@ -502,9 +497,9 @@ static void draw_system_info(void)
     draw_footer("B: BACK");
 }
 
-/* ---------------------------------------------------------
-   SETTINGS PAGE
---------------------------------------------------------- */
+/* =========================================================
+   SETTINGS
+========================================================= */
 
 static void draw_settings(void)
 {
@@ -550,9 +545,9 @@ static void draw_settings(void)
     draw_footer("A: CHANGE/OPEN     B: BACK");
 }
 
-/* ---------------------------------------------------------
-   SAVE PAGE
---------------------------------------------------------- */
+/* =========================================================
+   SAVE MANAGER
+========================================================= */
 
 static void draw_saves(void)
 {
@@ -574,9 +569,9 @@ static void draw_saves(void)
     draw_footer("B: BACK");
 }
 
-/* ---------------------------------------------------------
-   PAGE DRAWER
---------------------------------------------------------- */
+/* =========================================================
+   PAGE RENDERER
+========================================================= */
 
 static void draw_page(void)
 {
@@ -616,9 +611,9 @@ static void draw_page(void)
     }
 }
 
-/* ---------------------------------------------------------
-   PUBLIC FUNCTIONS
---------------------------------------------------------- */
+/* =========================================================
+   DASHBOARD API
+========================================================= */
 
 void dashboard_init(esp_lcd_panel_handle_t panel,
                    uint16_t *framebuffer)
@@ -679,10 +674,7 @@ void dashboard_go_back(void)
 
 void dashboard_page_move(int direction)
 {
-    if (current_page == -1)
-        return;
-
-    if (system_info_view)
+    if (current_page == -1 || system_info_view)
         return;
 
     int maximum = 0;
@@ -748,7 +740,6 @@ void dashboard_page_action(void)
 
         if (page_selection >= 0 && page_selection < 26) {
             char letter = letters[page_selection];
-
             int length = strlen(search_text);
 
             if (length < (int)sizeof(search_text) - 1) {
@@ -784,8 +775,8 @@ void dashboard_page_action(void)
 }
 
 void dashboard_set_system_info(uint32_t heap,
-                              uint32_t psram,
-                              uint32_t uptime_seconds)
+                               uint32_t psram,
+                               uint32_t uptime_seconds)
 {
     info_heap = heap;
     info_psram = psram;
@@ -810,7 +801,7 @@ void dashboard_show(void)
         0,
         0,
         W,
-        H,
+        SCREEN_H,
         screen
     );
 }
