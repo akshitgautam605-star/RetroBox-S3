@@ -1,4 +1,3 @@
-
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -21,6 +20,7 @@
 #include "esp_lcd_ili9488.h"
 
 #include "dashboard.h"
+#include "snake_game.h"
 
 #define TFT_WIDTH   480
 #define TFT_HEIGHT  320
@@ -80,7 +80,6 @@ static int previous_direction[4] = {
 };
 
 // DISPLAY
-
 static void display_init(void)
 {
     spi_bus_config_t bus_config = {
@@ -141,7 +140,6 @@ static void display_init(void)
 }
 
 // FRAMEBUFFER
-
 static void draw_test_screen(void)
 {
     framebuffer = heap_caps_malloc(
@@ -180,7 +178,6 @@ static void draw_test_screen(void)
 }
 
 // PCF8574
-
 static esp_err_t pcf8574_init(void)
 {
     i2c_master_bus_config_t bus_config = {
@@ -241,7 +238,6 @@ static bool button_pressed(uint8_t button)
 }
 
 // JOYSTICKS
-
 static esp_err_t joystick_init(void)
 {
     adc_oneshot_unit_init_cfg_t unit_config = {
@@ -313,7 +309,6 @@ static int joystick_direction(int value, int center)
 }
 
 // DASHBOARD NAVIGATION
-
 static void move_dashboard(int axis, int direction)
 {
     if (page_open) return;
@@ -384,11 +379,10 @@ static void joystick_update(void)
 }
 
 // BUTTON ACTIONS
-
 static void handle_button_press(int button)
 {
     if (button == 0) {
-        // A: Open selected page
+        // A button
         if (!page_open) {
             dashboard_open_selected();
             page_open = true;
@@ -397,9 +391,28 @@ static void handle_button_press(int button)
                 TAG, "Opened page: %s",
                 section_names[selected_index]
             );
+        } else if (selected_index == 0) {
+            // A on Games page launches Snake
+            ESP_LOGI(TAG, "Starting Snake");
+
+            snake_game_run(
+                panel,
+                framebuffer,
+                adc_handle,
+                LEFT_X_CHANNEL,
+                LEFT_Y_CHANNEL,
+                joystick_center[0],
+                joystick_center[1],
+                pcf_device
+            );
+
+            dashboard_show();
+
+            ESP_LOGI(TAG, "Snake exited");
         }
+
     } else if (button == 1) {
-        // B: Return to dashboard
+        // B button
         if (page_open) {
             dashboard_go_back();
             page_open = false;
@@ -411,13 +424,13 @@ static void handle_button_press(int button)
 
             ESP_LOGI(TAG, "Selection reset to GAMES");
         }
+
     } else if (button >= 2 && button < 8) {
         ESP_LOGI(TAG, "%s pressed", button_names[button]);
     }
 }
 
 // MAIN
-
 void app_main(void)
 {
     ESP_LOGI(TAG, "Starting RetroBox S3");
