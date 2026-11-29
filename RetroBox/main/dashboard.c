@@ -1,4 +1,3 @@
-
 #include "dashboard.h"
 
 #define W 480
@@ -17,6 +16,16 @@ static uint16_t *screen;
 static int selected_item = 0;
 static int current_page = -1;
 
+/* Game Library */
+static int game_selection = 0;
+
+static const char *demo_games[4] = {
+    "SPACE DEFENDER",
+    "SNAKE",
+    "BRICK BREAKER",
+    "PIXEL RUNNER"
+};
+
 static void pixel(int x, int y, uint16_t color)
 {
     if (screen && x >= 0 && x < W && y >= 0 && y < H) {
@@ -25,7 +34,7 @@ static void pixel(int x, int y, uint16_t color)
 }
 
 static void rectangle(int x, int y, int w, int h,
-                      uint16_t color)
+                     uint16_t color)
 {
     for (int py = y; py < y + h; py++) {
         for (int px = x; px < x + w; px++) {
@@ -35,7 +44,7 @@ static void rectangle(int x, int y, int w, int h,
 }
 
 static void border(int x, int y, int w, int h,
-                   uint16_t color)
+                  uint16_t color)
 {
     rectangle(x, y, w, 3, color);
     rectangle(x, y + h - 3, w, 3, color);
@@ -113,7 +122,7 @@ static void text(int x, int y, const char *value,
 }
 
 static void draw_card(int x, int y, const char *label,
-                      uint16_t color, int item)
+                     uint16_t color, int item)
 {
     rectangle(x, y, 135, 82, 0x2104);
     rectangle(x + 4, y + 4, 127, 74, color);
@@ -139,7 +148,6 @@ static void draw_dashboard(void)
     draw_card(15, 105, "GAMES", 0x03EF, 0);
     draw_card(172, 105, "SYSTEMS", 0x401F, 1);
     draw_card(329, 105, "SEARCH", 0xFD20, 2);
-
     draw_card(15, 205, "FAVORITES", 0xF800, 3);
     draw_card(172, 205, "SETTINGS", 0x001F, 4);
     draw_card(329, 205, "SAVES", 0x07E0, 5);
@@ -166,22 +174,45 @@ static void draw_page(void)
     rectangle(20, 100, 440, 2, CYAN);
 
     if (current_page == 0) {
-        text(30, 135, "GAME LIBRARY", WHITE);
-        text(30, 165, "SD CARD NOT CONNECTED", YELLOW);
-        text(30, 195, "CONNECT SD CARD LATER", CYAN);
+
+        text(30, 115, "GAME LIBRARY", WHITE);
+
+        for (int i = 0; i < 4; i++) {
+            int y = 145 + (i * 35);
+
+            rectangle(25, y, 430, 30, DARK);
+
+            if (game_selection == i) {
+                border(25, y, 430, 30, YELLOW);
+            }
+
+            text(40, y + 10, demo_games[i], WHITE);
+        }
+
+        text(30, 290, "SELECT A GAME", CYAN);
+
     } else if (current_page == 1) {
+
         text(30, 135, "SUPPORTED SYSTEMS", WHITE);
         text(30, 165, "EMULATOR SETUP PENDING", CYAN);
+
     } else if (current_page == 2) {
+
         text(30, 135, "SEARCH GAMES", WHITE);
         text(30, 165, "GAME SEARCH COMING SOON", CYAN);
+
     } else if (current_page == 3) {
+
         text(30, 135, "FAVORITE GAMES", WHITE);
         text(30, 165, "NO FAVORITES YET", CYAN);
+
     } else if (current_page == 4) {
+
         text(30, 135, "CONSOLE SETTINGS", WHITE);
         text(30, 165, "SETTINGS MENU COMING SOON", CYAN);
+
     } else if (current_page == 5) {
+
         text(30, 135, "SAVE MANAGER", WHITE);
         text(30, 165, "SAVE MANAGER COMING SOON", CYAN);
     }
@@ -197,6 +228,7 @@ void dashboard_init(esp_lcd_panel_handle_t panel,
     screen = framebuffer;
     selected_item = 0;
     current_page = -1;
+    game_selection = 0;
 }
 
 void dashboard_set_selection(int selection)
@@ -226,6 +258,25 @@ void dashboard_open_selected(void)
 void dashboard_go_back(void)
 {
     current_page = -1;
+    dashboard_show();
+}
+
+void dashboard_page_move(int direction)
+{
+    if (current_page != 0) {
+        return;
+    }
+
+    game_selection += direction;
+
+    if (game_selection < 0) {
+        game_selection = 0;
+    }
+
+    if (game_selection > 3) {
+        game_selection = 3;
+    }
+
     dashboard_show();
 }
 
