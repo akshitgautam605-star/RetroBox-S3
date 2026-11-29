@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
-          idf.py merge-bin -o build/RetroBox_S3_merged.bin
+          idf.py merge-bin -o RetroBox_S3_merged.bin
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         if: always()
