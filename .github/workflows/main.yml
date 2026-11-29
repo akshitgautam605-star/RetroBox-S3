@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - ili9488-display-diagnostic
 
 jobs:
   launcher-test:
@@ -54,5 +55,6 @@ jobs:
           name: RetroBox-S3-Display-Test
           path: |
             RetroBox/build/*.bin
-            RetroBox/build/*.elf\n            RetroBox/RetroBox_S3_merged.bin
+            RetroBox/build/*.elf
+            RetroBox/RetroBox_S3_merged.bin
           if-no-files-found: warn
